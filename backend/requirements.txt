@@ -1,5 +1,5 @@
 # Pip-only backend deps (parasail engine only; used by CI) — mirrors pixi.toml
-# minus DIAMOND (a bioconda binary, not needed here). parasail ships its native
+# minus DIAMOND and BLAST+ (bioconda binaries, not needed here; their tests skip). parasail ships its native
 # code in the wheel, so this installs with plain pip on a stock python image.
 # Versions pinned to match pixi.lock; bump both together.
 fastapi==0.139.0

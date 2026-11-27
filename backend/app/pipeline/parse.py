@@ -155,6 +155,7 @@ def parse_genbank(path: str, as_separate_clusters: bool = False) -> list[Cluster
                 start=0,
                 end=len(record.seq),
                 genes=genes,
+                seq=_dna_string(record.seq),
             )
         )
         if description is None:
@@ -267,6 +268,7 @@ def parse_gff_with_fasta(path: str, fasta_path: str) -> list[Cluster]:
                 start=0,
                 end=len(seq) if seq is not None else max((g.end for g in genes), default=0),
                 genes=genes,
+                seq=_dna_string(seq),
             )
         )
 

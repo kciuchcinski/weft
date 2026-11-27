@@ -44,15 +44,17 @@ export function draw(
   ctx.scale(view.zoom, view.zoom);
 
   for (const l of scene.links) {
-    if (highlight?.link === l.link.uid) continue;
-    const inGroup = !highlight || (highlight.genes.has(l.link.query) && highlight.genes.has(l.link.target));
+    if (highlight && highlight.link === l.link?.uid) continue;
+    // Region ribbons (whole-sequence mode) join records, not genes, so a gene
+    // spotlight fades them all.
+    const inGroup = !highlight || (!!l.link && highlight.genes.has(l.link.query) && highlight.genes.has(l.link.target));
     ctx.globalAlpha = inGroup ? l.alpha : l.alpha * HIGHLIGHT_FADE;
     ctx.fillStyle = l.colour;
     ctx.fill(new Path2D(ribbonPath(l, cfg.straight)));
   }
   // The spotlit ribbon goes over the faded ones, at a floor opacity so even a weak
   // match reads clearly. Only adjacent rows carry ribbons, so it may not exist.
-  const lit = highlight ? scene.links.find((l) => l.link.uid === highlight.link) : undefined;
+  const lit = highlight ? scene.links.find((l) => l.link?.uid === highlight.link) : undefined;
   if (lit) {
     const path = new Path2D(ribbonPath(lit, cfg.straight));
     ctx.globalAlpha = Math.max(lit.alpha, 0.6);

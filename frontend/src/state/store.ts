@@ -38,7 +38,8 @@ export interface SessionView {
    * members. Per-cluster names are never touched, so splitting a row restores them. */
   rowNames: Record<string, string>;
   style: StyleConfig;
-  /** Alignment engine used for the next similarity job ("diamond" | "parasail"). */
+  /** Alignment engine used for the next similarity job ("parasail" | "diamond" |
+   * "blastn", the last comparing whole records). */
   engine: string;
   /** parasail alignment mode for the next job ("global" | "local"). */
   mode: string;
@@ -46,7 +47,7 @@ export interface SessionView {
   alphabet: Alphabet;
   /** Minimum identity (0–1) to keep a link when the next job runs. */
   identityCutoff: number;
-  /** Maximum E-value to keep a hit when the next job runs (DIAMOND only). */
+  /** Maximum E-value to keep a hit when the next job runs (DIAMOND and BLASTn). */
   evalueCutoff: number;
 }
 
@@ -591,8 +592,10 @@ export const useStore = create<AppState>((set, get) => {
   setAlphabet: hist("alphabet", (alphabet) =>
     set((s) => {
       if (alphabet === s.alphabet) return {};
-      // DIAMOND is protein-only, so DNA falls back to exact global alignment.
-      const engine = alphabet === "dna" && s.engine === "diamond" ? "parasail" : s.engine;
+      // DIAMOND is protein-only and whole-sequence BLASTn DNA-only, so switching
+      // away from either falls back to exact global alignment.
+      const unsupported = alphabet === "dna" ? s.engine === "diamond" : s.engine === "blastn";
+      const engine = unsupported ? "parasail" : s.engine;
       const mode = engine !== s.engine ? "global" : s.mode;
       const atDefault = Math.abs(s.identityCutoff - DEFAULT_IDENTITY_CUTOFF[s.alphabet]) < 1e-9;
       const identityCutoff = atDefault ? DEFAULT_IDENTITY_CUTOFF[alphabet] : s.identityCutoff;

@@ -41,7 +41,7 @@ const postJSON = (path: string, body: unknown) =>
 
 const sleep = (ms: number) => new Promise((res) => setTimeout(res, ms));
 
-/** Engines this deployment can actually run (parasail always; DIAMOND only where its binary is present). */
+/** Engines this deployment can actually run (parasail always; DIAMOND and BLASTn only where their binaries are present). */
 export interface Capabilities {
   engines: string[];
   defaultEngine: string;
@@ -74,11 +74,11 @@ type OnStatus = (status: string) => void;
 
 /** Alignment job parameters (see backend JobRequest). */
 export interface JobParams {
-  engine?: string; // "diamond" | "parasail"
+  engine?: string; // "parasail" | "diamond" | "blastn" (whole sequence, DNA only)
   mode?: string; // "global" | "local" (parasail only)
   alphabet?: Alphabet; // "protein" | "dna" (dna: parasail only)
   identity_cutoff?: number; // minimum identity to keep a link (0–1)
-  evalue_cutoff?: number; // maximum E-value to keep a hit (DIAMOND only)
+  evalue_cutoff?: number; // maximum E-value to keep a hit (DIAMOND and BLASTn)
   separate_records?: string[]; // file names whose records each become their own sequence
 }
 

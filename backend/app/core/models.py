@@ -29,6 +29,9 @@ class Locus(BaseModel):
     start: int
     end: int
     genes: list[Gene] = []
+    # The record's whole nucleotide sequence, used only by whole-sequence (BLASTn)
+    # comparison. Server-side, like Gene.dna: excluded from every dump.
+    seq: str = Field(default="", exclude=True)
 
 
 class Cluster(BaseModel):
@@ -64,6 +67,26 @@ class Link(BaseModel):
     target_end: Optional[float] = None
 
 
+class RegionLink(BaseModel):
+    """A shared stretch of sequence between two records (whole-sequence mode).
+
+    Unlike Link, it joins loci, not genes, and places the match in bp. Coordinates
+    are 0-based, half-open, on each record's own forward strand. strand = -1 marks
+    an inverted match: the query region pairs with the reverse complement of the
+    target region, so query_start lines up with target_end.
+    """
+
+    uid: str
+    query: str  # locus uid
+    target: str  # locus uid
+    query_start: int
+    query_end: int
+    target_start: int
+    target_end: int
+    strand: int = 1
+    metrics: LinkMetrics
+
+
 class Group(BaseModel):
     uid: str
     label: str
@@ -76,7 +99,7 @@ class AlignmentInfo(BaseModel):
     """How the links were computed. Optional on FigureData so sessions saved before
     it existed still load; the client then infers engine/mode from the links."""
 
-    engine: str
+    engine: str  # parasail | diamond | blastn (whole sequence)
     mode: Optional[str] = None  # global | local (parasail only)
     alphabet: Alphabet = "protein"
 
@@ -85,13 +108,18 @@ class FigureData(BaseModel):
     schemaVersion: int = 1
     clusters: list[Cluster] = []
     links: list[Link] = []
+    # Whole-sequence mode only. `links` then holds the gene pairs these regions
+    # cover, which drive groups, colouring, ordering and the gene inspector.
+    regions: list[RegionLink] = []
     groups: list[Group] = []
     alignment: Optional[AlignmentInfo] = None
 
 
 class JobRequest(BaseModel):
     upload_token: Optional[str] = None
-    engine: str = "parasail"  # parasail | diamond (diamond needs the binary on PATH)
+    # parasail | diamond | blastn. diamond and blastn need their binary on PATH;
+    # blastn compares whole records (DNA only) rather than genes.
+    engine: str = "parasail"
     mode: str = "global"  # global | local — only consumed by the parasail engine
     alphabet: Alphabet = "protein"  # protein | dna — dna needs the parasail engine
     scope: str = "all-vs-all"  # all-vs-all | adjacent

@@ -15,6 +15,9 @@ import {
   linkFragmentLength,
   metricLowerIsBetter,
   type GeneShapeKind,
+  isWholeSequence,
+  regionLength,
+  ribbonSources,
 } from "../render/layout";
 import { saveFile } from "../download";
 import type { Alphabet, FigureData, MetricKey } from "../types";
@@ -75,7 +78,7 @@ function metricRange(metric: MetricKey, data: FigureData | null) {
   if (!bounded01) {
     let dmin = Infinity;
     let dmax = -Infinity;
-    for (const l of data?.links ?? []) {
+    for (const l of data ? ribbonSources(data) : []) {
       const v = l.metrics[metric];
       if (typeof v === "number") {
         if (v < dmin) dmin = v;
@@ -518,11 +521,13 @@ export default function LeftPanel() {
     : ["identity", "similarity", "coverage", "bitscore", "evalue"];
 
   // Min-fragment-length filter applies only to partial (parasail-local) links, in
-  // the loaded alignment's unit (aa, or nt for DNA).
-  const spanned = hasPartialSpans(data);
-  const fragUnit = alignmentAlphabet(data) === "dna" ? "nt" : "aa";
+  // the loaded alignment's unit (aa, or nt for DNA), and to whole-sequence regions (bp).
+  const wholeShown = isWholeSequence(data);
+  const spanned = wholeShown || hasPartialSpans(data);
+  const fragUnit = wholeShown ? "bp" : alignmentAlphabet(data) === "dna" ? "nt" : "aa";
   const fragMax = (() => {
     if (!spanned || !data) return 0;
+    if (wholeShown) return Math.max(10, ...(data.regions ?? []).map(regionLength));
     const lens = geneResidueLengths(data);
     let max = 0;
     for (const l of data.links) {
@@ -583,7 +588,9 @@ export default function LeftPanel() {
   // One-line description of the selected method, shown under the picker.
   const dna = alphabet === "dna";
   const methodHint =
-    engine === "parasail"
+    engine === "blastn"
+      ? "BLASTn on whole records, intergenic DNA included — finds shared regions on both strands."
+      : engine === "parasail"
       ? mode === "local"
         ? dna
           ? "Exact pairwise on coding DNA — finds shared stretches of at least 50 nt."
@@ -592,6 +599,7 @@ export default function LeftPanel() {
           ? "Exact pairwise on coding DNA — whole-gene comparison."
           : "Exact pairwise — whole-protein comparison."
       : "Fast heuristic search — best for large datasets.";
+  const blastnNote = !dna ? " (DNA only)" : engines.includes("blastn") ? "" : " (unavailable on this server)";
   const diamondNote = dna ? " (proteins only)" : engines.includes("diamond") ? "" : " (unavailable on this server)";
 
   const runLabel = loading
@@ -681,7 +689,7 @@ export default function LeftPanel() {
               value={engine === "parasail" ? `parasail-${mode}` : engine}
               onChange={(e) => {
                 const v = e.target.value;
-                if (v === "diamond") setEngine(v);
+                if (v === "diamond" || v === "blastn") setEngine(v);
                 else {
                   setEngine("parasail");
                   setMode(v === "parasail-local" ? "local" : "global");
@@ -693,6 +701,9 @@ export default function LeftPanel() {
               <option value="diamond" disabled={dna || !engines.includes("diamond")}>
                 DIAMOND — fast for large datasets{diamondNote}
               </option>
+              <option value="blastn" disabled={!dna || !engines.includes("blastn")}>
+                Whole sequence — BLASTn{blastnNote}
+              </option>
             </select>
           </label>
           <p className="field-hint">{methodHint}</p>
@@ -700,10 +711,12 @@ export default function LeftPanel() {
           <div className="upload-thresholds">
             <SliderField label="Identity cutoff" value={identityCutoff} min={0} max={1} step={0.05} onChange={setIdentityCutoff} />
             <p className="field-hint">
-              Links below this aren't kept, and genes are grouped into similarity groups at this threshold.
-              {dna && " Unrelated DNA aligns at about 50% identity by chance, so keep this well above 0.5."}
+              {engine === "blastn"
+                ? "Regions below this aren't kept, and the genes they cover are grouped into similarity groups at this threshold."
+                : "Links below this aren't kept, and genes are grouped into similarity groups at this threshold."}
+              {dna && engine === "parasail" && " Unrelated DNA aligns at about 50% identity by chance, so keep this well above 0.5."}
             </p>
-            {engine === "diamond" && (
+            {(engine === "diamond" || engine === "blastn") && (
               <label className="field-inline">
                 <span>Max E-value</span>
                 <select value={String(evalueCutoff)} onChange={(e) => setEvalueCutoff(Number(e.target.value))}>
@@ -849,18 +862,22 @@ export default function LeftPanel() {
           {spanned && (
             <>
               <SliderField label={`Minimum matching region (${fragUnit})`} value={minFragment} min={0} max={fragMax} step={1} onChange={(v) => setStyle({ minFragmentAa: v })} />
-              <p className="muted">Hides local-alignment links whose matching region is shorter than this length.</p>
+              <p className="muted">{wholeShown ? "Hides shared regions shorter than this length." : "Hides local-alignment links whose matching region is shorter than this length."}</p>
             </>
           )}
         </Subsection>
         <Subsection title="Appearance">
           <CheckField label="Show links" checked={style.showLinks} onChange={(v) => setStyle({ showLinks: v })} />
-          <CheckField label="Use gene colours" checked={style.colourLinks} disabled={!style.showLinks} onChange={(v) => setStyle({ colourLinks: v })} />
+          <CheckField label="Use gene colours" checked={style.colourLinks} disabled={!style.showLinks || wholeShown} onChange={(v) => setStyle({ colourLinks: v })} />
           <CheckField label="Draw straight links" checked={style.straightLinks} disabled={!style.showLinks} onChange={(v) => setStyle({ straightLinks: v })} />
           <CheckField label={`Show ${METRIC_LABEL[activeMetric]} values`} checked={style.showLinkLabels} disabled={!style.showLinks} onChange={(v) => setStyle({ showLinkLabels: v })} />
-          <CheckField label="Use aligned region only" checked={style.anchorLinksToAligned} disabled={!style.showLinks} onChange={(v) => setStyle({ anchorLinksToAligned: v })} />
+          <CheckField label="Use aligned region only" checked={style.anchorLinksToAligned} disabled={!style.showLinks || wholeShown} onChange={(v) => setStyle({ anchorLinksToAligned: v })} />
           <SliderField label="Opacity" value={style.linkOpacity} min={0} max={1} step={0.05} disabled={!style.showLinks} onChange={(v) => setStyle({ linkOpacity: v })} />
-          <p className="muted">“Use aligned region only” narrows local-alignment ribbons to the part of each gene that actually matched.</p>
+          <p className="muted">
+            {wholeShown
+              ? "Whole-sequence ribbons always join the matched stretches of sequence. Grey ones read the same way in both rows; blue ones cross over, marking an inversion as the rows are drawn."
+              : "“Use aligned region only” narrows local-alignment ribbons to the part of each gene that actually matched."}
+          </p>
         </Subsection>
       </Section>
 

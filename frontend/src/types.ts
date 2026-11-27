@@ -57,6 +57,21 @@ export interface Link {
   target_end?: number;
 }
 
+/** A shared stretch of sequence between two records (whole-sequence mode). Joins
+ * loci, not genes. Coordinates are 0-based, half-open bp on each record's forward
+ * strand; strand −1 marks an inverted match (query_start lines up with target_end). */
+export interface RegionLink {
+  uid: string;
+  query: string; // locus uid
+  target: string; // locus uid
+  query_start: number;
+  query_end: number;
+  target_start: number;
+  target_end: number;
+  strand: number;
+  metrics: LinkMetrics;
+}
+
 export interface Group {
   uid: string;
   label: string;
@@ -71,7 +86,7 @@ export type Alphabet = "protein" | "dna";
 /** How the links were computed. Absent from sessions saved before it existed;
  * describeAlignment then infers engine/mode from the links. */
 export interface AlignmentInfo {
-  engine: string; // "parasail" | "diamond"
+  engine: string; // "parasail" | "diamond" | "blastn" (whole sequence)
   mode?: string | null; // "global" | "local" (parasail only)
   alphabet?: Alphabet;
 }
@@ -80,6 +95,8 @@ export interface FigureData {
   schemaVersion: number;
   clusters: Cluster[];
   links: Link[];
+  /** Whole-sequence mode only; `links` then holds the gene pairs these cover. */
+  regions?: RegionLink[];
   groups: Group[];
   alignment?: AlignmentInfo | null;
 }

@@ -1,14 +1,14 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useStore, type MoveTarget } from "../state/store";
 import { computeColours, hiddenGeneUids } from "../render/palette";
-import { buildScene, formatMetric, qualifierEntries, type Scene } from "../render/layout";
+import { buildScene, formatMetric, qualifierEntries, regionLength, type Scene } from "../render/layout";
 import { geneLabelEligible as geneLabelEligibleFor, labelScreenRect, measureLabel } from "../render/labels";
 import { makeConfig } from "../render/style";
 import { draw, type Highlight } from "../render/draw";
 import { ribbonPath } from "../render/geometry";
 import CanvasWelcome from "./CanvasWelcome";
 import GeneInspector from "./GeneInspector";
-import type { Gene, Link, MetricKey } from "../types";
+import type { Gene, Link, LinkMetrics, MetricKey, RegionLink } from "../types";
 
 // Display names for link metrics in the ribbon hover tooltip.
 const METRIC_LABELS: Record<string, string> = {
@@ -202,6 +202,16 @@ export default function CanvasView() {
     ]
   );
 
+  const locusById = useMemo(
+    () => new Map(data?.clusters.flatMap((c) => c.loci.map((l) => [l.uid, l] as const)) ?? []),
+    [data],
+  );
+  // A link's present metrics, active metric first.
+  const metricRows = (m: LinkMetrics) =>
+    (Object.keys(m) as MetricKey[])
+      .filter((k) => m[k] != null)
+      .sort((a, b) => (a === activeMetric ? -1 : b === activeMetric ? 1 : 0));
+
   const geneById = useMemo(() => {
     const m = new Map<string, Gene>();
     data?.clusters.forEach((c) => c.loci.forEach((l) => l.genes.forEach((g) => m.set(g.uid, g))));
@@ -211,7 +221,7 @@ export default function CanvasView() {
   // Ribbon hit-test paths (world coords), rebuilt with the scene. Tested against an
   // identity-transform context so the point and path share the same (world) space.
   const linkPaths = useMemo(
-    () => (scene ? scene.links.map((l) => ({ link: l.link, path: new Path2D(ribbonPath(l, cfg.straight)) })) : []),
+    () => (scene ? scene.links.map((l) => ({ link: l.link, region: l.region, path: new Path2D(ribbonPath(l, cfg.straight)) })) : []),
     [scene, cfg.straight]
   );
   const linkPathsRef = useRef(linkPaths);
@@ -254,7 +264,7 @@ export default function CanvasView() {
   const cfgRef = useRef(cfg);
   cfgRef.current = cfg;
   const [hover, setHover] = useState<{ gene: Gene; sx: number; sy: number } | null>(null);
-  const [hoverLink, setHoverLink] = useState<{ link: Link; sx: number; sy: number } | null>(null);
+  const [hoverLink, setHoverLink] = useState<{ link?: Link; region?: RegionLink; sx: number; sy: number } | null>(null);
 
   // Inline cluster-label (track name) editor, anchored over the label in screen space.
   const [editing, setEditing] = useState<LabelEdit | null>(null);
@@ -638,7 +648,7 @@ export default function CanvasView() {
         // Iterate topmost-first (later ribbons draw over earlier ones).
         for (let i = lps.length - 1; i >= 0; i--) {
           if (hitCtx.isPointInPath(lps[i].path, wx, wy)) {
-            setHoverLink({ link: lps[i].link, sx: mx, sy: my });
+            setHoverLink({ link: lps[i].link, region: lps[i].region, sx: mx, sy: my });
             setHover(null);
             canvas.style.cursor = "pointer";
             return;
@@ -952,14 +962,35 @@ export default function CanvasView() {
           )}
         </FloatingTip>
       )}
-      {hoverLink && (() => {
+      {hoverLink?.region && (() => {
+        const r = hoverLink.region;
+        const q = locusById.get(r.query);
+        const t = locusById.get(r.target);
+        const bp = (n: number) => n.toLocaleString();
+        return (
+          <FloatingTip sx={hoverLink.sx} sy={hoverLink.sy}>
+            <div className="tt-title">
+              {q?.name ?? r.query} ↔ {t?.name ?? r.target}
+            </div>
+            {metricRows(r.metrics).map((k) => (
+              <div className="tt-row" key={k}>
+                <span className="tt-key">{METRIC_LABELS[k] ?? k}</span> {formatMetric(r.metrics[k], k)}
+              </div>
+            ))}
+            <div className="tt-row">
+              <span className="tt-key">Length</span> {bp(regionLength(r))} bp
+            </div>
+            <div className="tt-row tt-hint">
+              {bp(r.query_start + 1)}–{bp(r.query_end)} ↔ {r.strand < 0 ? `${bp(r.target_end)}–${bp(r.target_start + 1)} (inverted)` : `${bp(r.target_start + 1)}–${bp(r.target_end)}`}
+            </div>
+          </FloatingTip>
+        );
+      })()}
+      {hoverLink?.link && (() => {
         const l = hoverLink.link;
         const q = geneById.get(l.query);
         const t = geneById.get(l.target);
-        // Present metrics, active metric first.
-        const rows = (Object.keys(l.metrics) as MetricKey[])
-          .filter((k) => l.metrics[k] != null)
-          .sort((a, b) => (a === activeMetric ? -1 : b === activeMetric ? 1 : 0));
+        const rows = metricRows(l.metrics);
         const partial = l.query_start != null && l.query_end != null;
         return (
           <FloatingTip sx={hoverLink.sx} sy={hoverLink.sy}>

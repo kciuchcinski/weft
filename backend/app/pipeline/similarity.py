@@ -406,6 +406,8 @@ def compute_links(
 ) -> list[Link]:
     if alphabet not in ALPHABETS:
         raise ValueError(f"Unknown alphabet '{alphabet}' (expected one of {ALPHABETS})")
+    if engine == "blastn":
+        raise ValueError("blastn compares whole records: use regions.compute_regions")
     if engine == "diamond" and alphabet == "dna":
         raise InputError("DIAMOND compares proteins only. Choose Global or Local to compare DNA.")
     seqs, gene_cluster = _index_genes(clusters, alphabet)

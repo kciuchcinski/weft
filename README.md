@@ -28,7 +28,9 @@ using your own data.
 | GenBank | `.gbk` `.gb` `.genbank` `.gbf` `.gbff` | One file = one cluster. A multi-record file becomes one cluster with several loci, or, with **Split records** ticked for that file, one sequence per record (e.g. the contigs of a draft assembly), starting together in one row. |
 | GFF3 / GTF + FASTA | `.gff` `.gff3` `.gtf` + `.fa` `.fna` `.fasta` `.fas` `.faa` | Annotation and sequence files are paired by basename (e.g. `phage1.gff3` + `phage1.fna`). |
 
-Genes are taken from CDS features. Records with no CDS features are drawn but not aligned.
+Genes are taken from CDS features. Records with no CDS features are drawn but not aligned,
+except by [whole-sequence comparison](#whole-sequence-comparison), which uses each record's
+full sequence.
 
 ### Protein comparison
 
@@ -71,6 +73,31 @@ Unrelated DNA reaches about 50% identity in a global alignment by chance, agains
 for unrelated protein, so the DNA cutoff must sit well above 0.5. Shorter DNA regions are
 dropped because, across many gene pairs, chance matches under 50 nt are common enough to
 chain unrelated genes into one similarity group.
+
+### Whole-sequence comparison
+
+**Compare → DNA**, method **Whole sequence — BLASTn**, aligns each record's entire
+nucleotide sequence, intergenic DNA included, against every record in the other clusters,
+in the style of Easyfig. Ribbons join the matching stretches of sequence rather than genes.
+
+- **Search:** BLAST+ `blastn -task blastn` (word size 11), both strands, E-value cutoff 10⁻³
+  by default. Records of the same cluster are not compared with each other.
+- **Filters:** regions below the identity cutoff (default 0.6) or shorter than 50 bp are
+  dropped, and at most 20,000 regions are kept (the highest bitscores).
+- **Metrics per region:** identity, bitscore and E-value. The display filter can also hide
+  regions under a minimum length (bp).
+- **Inversions:** a ribbon whose two ends run opposite ways on screen crosses over and is
+  drawn blue; the others are grey. Reversing a row flips which ribbons cross.
+- **Circular sequences:** a region that crosses a rotated origin is split into two ribbons.
+- **Gene groups:** each region is mapped onto the coding genes it covers on both records. Two
+  genes are paired when the region covers at least 50 bp of each and both read the same way
+  through it (same strand for a direct match, opposite strands for an inverted one). These
+  gene pairs drive similarity groups, colouring, row order and the gene inspector, as in the
+  gene-based modes. Their identity is the length-weighted mean over the covering regions, and
+  coverage is the matched share of the less-covered gene.
+
+Needs BLAST+ on the server (included in the pixi environment and the Docker image).
+Records without sequence (e.g. CONTIG-only GenBank) can't take part.
 
 ### Similarity groups
 
@@ -126,8 +153,8 @@ Canvas controls:
 | Export | Format | Content |
 |---|---|---|
 | Figure | SVG, PNG | Current view; PNG at a selectable scale |
-| Link table | CSV | One row per link, with all metrics |
-| Cluster matrix | CSV | Number of links between each pair of clusters |
+| Link table | CSV | One row per link, with all metrics. Whole-sequence mode: one row per region, with record coordinates (1-based), strand, length and metrics |
+| Cluster matrix | CSV | Number of links between each pair of clusters. Whole-sequence mode: bp of the row cluster shared with the column cluster |
 | Session | JSON | Input-derived data, links, layout, colours and style; can be reopened in Weft |
 
 The session is also autosaved to the browser's local storage. Up to 50 undo steps are kept.
@@ -143,10 +170,10 @@ docker build -t weft .
 docker run -p 8000:8000 weft     # http://localhost:8000
 ```
 
-The image contains parasail and DIAMOND. It targets `linux/amd64`, so an Apple Silicon build should be possible, but it runs under emulation and may take several minutes to start.
+The image contains parasail, DIAMOND and BLAST+. It targets `linux/amd64`, so an Apple Silicon build should be possible, but it runs under emulation and may take several minutes to start.
 
 From source (requires [pixi](https://pixi.sh) and Node.js 20). The pixi environment includes
-DIAMOND.
+DIAMOND and BLAST+.
 
 ```bash
 cd backend && pixi install && pixi run dev     # API on http://localhost:8000
@@ -172,6 +199,7 @@ Default per-job limits:
 | Upload size | 50 MB | `MAX_UPLOAD_BYTES` (bytes) |
 | Parasail: unique proteins (or coding sequences in DNA mode) | 800 | fixed |
 | Parasail: protein length | 5,000 aa (15,003 nt in DNA mode) | fixed |
+| Whole-sequence mode: total sequence | 20,000,000 bp | `MAX_TOTAL_BP` |
 
 Server settings: `MAX_CONCURRENT_JOBS` (default 2), `JOB_TIMEOUT_SECONDS` (300),
 `SCRATCH_TTL_SECONDS` (1,800) and `DEFAULT_ENGINE` (`parasail`).
