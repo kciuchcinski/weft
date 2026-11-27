@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useStore } from "../state/store";
 import { computeColours, hiddenGeneUids } from "../render/palette";
-import { formatMetric, metricLowerIsBetter, qualifierEntries } from "../render/layout";
+import { alignmentAlphabet, formatMetric, metricLowerIsBetter, qualifierEntries } from "../render/layout";
 import type { Cluster, Gene, Locus, MetricKey } from "../types";
 
 // Display names for link metrics, matching the ribbon hover tooltip.
@@ -103,6 +103,8 @@ export default function GeneInspector() {
   const group = data.groups.find((g) => g.genes.includes(gene.uid));
   const bp = gene.end - gene.start;
   const aa = gene.translation?.length ?? 0;
+  // The links compare coding DNA rather than proteins.
+  const dna = alignmentAlphabet(data) === "dna";
   const strand = gene.strand < 0 ? "−" : gene.strand > 0 ? "+" : "?";
   const fields = qualifierEntries(gene);
 
@@ -171,7 +173,7 @@ export default function GeneInspector() {
 
         <section className="gi-section">
           <h3>
-            Similar proteins {partners.length > 0 && <span className="gi-count">{partners.length}</span>}
+            Similar {dna ? "genes" : "proteins"} {partners.length > 0 && <span className="gi-count">{partners.length}</span>}
           </h3>
           {partners.length ? (
             <ul className="gi-links">
@@ -204,7 +206,7 @@ export default function GeneInspector() {
               ))}
             </ul>
           ) : (
-            <p className="muted">No links to proteins in other sequences pass the current alignment settings.</p>
+            <p className="muted">No links to {dna ? "genes" : "proteins"} in other sequences pass the current alignment settings.</p>
           )}
         </section>
 

@@ -1,4 +1,4 @@
-import type { FigureData, Gene, Link, MetricKey } from "../types";
+import type { Alphabet, FigureData, Gene, Link, MetricKey } from "../types";
 import { UNGROUPED, type CustomGroup, type LegendItem } from "./palette";
 import { measureLabel } from "./labels";
 
@@ -148,8 +148,10 @@ export interface LayoutConfig {
   linkOpacity: number;
   linkThreshold: number;
   /** Hide partial-similarity links whose shared aligned region is shorter than
-   * this many residues (amino acids). 0 = off. Only affects links carrying an
-   * aligned span (parasail local); whole-gene links are never filtered by it. */
+   * this many residues — amino acids, or nucleotides for a DNA alignment (the
+   * name predates DNA mode and is kept so saved sessions still load). 0 = off.
+   * Only affects links carrying an aligned span (parasail local); whole-gene
+   * links are never filtered by it. */
   minFragmentAa: number;
   // Backbone (the sequence line behind each locus).
   backboneColour: string;
@@ -407,9 +409,10 @@ export function restoreHiddenInLane(order: string[], stored: string[], hidden: R
 }
 
 /**
- * Map an aligned sub-region [f0,f1] (fractions of protein length, N→C terminus)
- * to the world-x span it occupies on a laid-out gene. The N-terminus sits at `x0`
- * for forward-reading genes (`strand >= 0`) and at `x1` for reverse ones.
+ * Map an aligned sub-region [f0,f1] (fractions of the aligned sequence: protein
+ * N→C, or coding DNA 5'→3') to the world-x span it occupies on a laid-out gene.
+ * The start sits at `x0` for forward-reading genes (`strand >= 0`) and at `x1`
+ * for reverse ones.
  *
  * This single rule also handles reversed clusters with no special case: a reversed
  * gene has its `x0/x1` mirrored AND its `strand` flipped together (see
@@ -468,45 +471,61 @@ export function hasPartialSpans(data: FigureData | null): boolean {
   );
 }
 
-/**
- * Describe the alignment that produced the loaded figure, inferred from the
- * links themselves (robust regardless of the current engine/mode selection,
- * which only applies to the *next* upload). DIAMOND links carry bitscore/e-value;
- * parasail links carry aligned spans (partial → local, full-length → global).
- */
-export function describeAlignment(data: FigureData | null): { engine: string | null; mode: string | null } {
-  if (!data || data.links.length === 0) return { engine: null, mode: null };
-  if (data.links.some((l) => l.metrics.bitscore != null || l.metrics.evalue != null)) {
-    return { engine: "DIAMOND", mode: null };
-  }
-  if (data.links.some((l) => l.query_start != null)) {
-    return { engine: "parasail", mode: hasPartialSpans(data) ? "local" : "global" };
-  }
-  return { engine: null, mode: null };
+/** What the loaded figure's links compare. Figures without alignment info
+ * predate DNA mode, so they are protein comparisons. */
+export function alignmentAlphabet(data: FigureData | null): Alphabet {
+  return data?.alignment?.alphabet ?? "protein";
 }
 
-/** Protein length in residues per gene uid (translation length, else bp/3). */
-export function geneAaLengths(data: FigureData): Map<string, number> {
+/**
+ * Describe the alignment that produced the loaded figure (not the current
+ * engine/mode selection, which only applies to the *next* upload). Uses the
+ * alignment info the backend records; figures saved before it existed are
+ * inferred from the links: DIAMOND links carry bitscore/e-value, parasail links
+ * carry aligned spans (partial → local, full-length → global).
+ */
+export function describeAlignment(data: FigureData | null): { engine: string | null; mode: string | null; alphabet: Alphabet } {
+  const alphabet = alignmentAlphabet(data);
+  const info = data?.alignment;
+  if (info) {
+    return { engine: info.engine === "diamond" ? "DIAMOND" : info.engine, mode: info.mode ?? null, alphabet };
+  }
+  if (!data || data.links.length === 0) return { engine: null, mode: null, alphabet };
+  if (data.links.some((l) => l.metrics.bitscore != null || l.metrics.evalue != null)) {
+    return { engine: "DIAMOND", mode: null, alphabet };
+  }
+  if (data.links.some((l) => l.query_start != null)) {
+    return { engine: "parasail", mode: hasPartialSpans(data) ? "local" : "global", alphabet };
+  }
+  return { engine: null, mode: null, alphabet };
+}
+
+/** Length of each gene's aligned sequence, per gene uid, in the alignment's own
+ * unit: protein residues (translation length, else bp/3), or nucleotides of the
+ * gene's extent for a DNA alignment. */
+export function geneResidueLengths(data: FigureData): Map<string, number> {
+  const dna = alignmentAlphabet(data) === "dna";
   const lens = new Map<string, number>();
   for (const c of data.clusters) {
     for (const l of c.loci) {
       for (const g of l.genes) {
-        const aa = g.translation && g.translation.length > 0 ? g.translation.length : Math.max(1, Math.round((g.end - g.start) / 3));
-        lens.set(g.uid, aa);
+        const bp = Math.max(1, g.end - g.start);
+        const len = dna ? bp : g.translation && g.translation.length > 0 ? g.translation.length : Math.max(1, Math.round(bp / 3));
+        lens.set(g.uid, len);
       }
     }
   }
   return lens;
 }
 
-/** Aligned-region length in residues (the smaller of the two proteins), or null
- * when the link has no aligned span. */
-export function linkFragmentAa(link: Link, aaLens: Map<string, number>): number | null {
+/** Aligned-region length in residues (aa or nt; the smaller of the two genes'),
+ * or null when the link has no aligned span. */
+export function linkFragmentLength(link: Link, lens: Map<string, number>): number | null {
   if (link.query_start == null || link.query_end == null) return null;
-  const qAa = aaLens.get(link.query) ?? 0;
-  const tAa = aaLens.get(link.target) ?? 0;
-  const qFrag = (link.query_end - link.query_start) * qAa;
-  const tFrag = ((link.target_end ?? 1) - (link.target_start ?? 0)) * tAa;
+  const qLen = lens.get(link.query) ?? 0;
+  const tLen = lens.get(link.target) ?? 0;
+  const qFrag = (link.query_end - link.query_start) * qLen;
+  const tFrag = ((link.target_end ?? 1) - (link.target_start ?? 0)) * tLen;
   return Math.min(qFrag, tFrag);
 }
 
@@ -787,18 +806,18 @@ export function buildScene(
 
   // Links between genes on vertically adjacent lanes.
   const links: LinkRibbon[] = [];
-  // Protein lengths, only needed when the fragment-length filter is active.
-  const aaLens = cfg.minFragmentAa > 0 ? geneAaLengths(data) : null;
+  // Gene lengths, only needed when the fragment-length filter is active.
+  const residueLens = cfg.minFragmentAa > 0 ? geneResidueLengths(data) : null;
   if (cfg.showLinks) {
     for (const link of data.links) {
       const a = shapeByUid.get(link.query);
       const b = shapeByUid.get(link.target);
       if (!a || !b || Math.abs(a.lane - b.lane) !== 1) continue;
       if (!passesThreshold(link.metrics[metric], metric, cfg.linkThreshold)) continue;
-      if (aaLens) {
+      if (residueLens) {
         // Only partial-similarity links carry a fragment length; whole-gene links
         // (fragment == null) are never dropped by this filter.
-        const frag = linkFragmentAa(link, aaLens);
+        const frag = linkFragmentLength(link, residueLens);
         if (frag != null && frag < cfg.minFragmentAa) continue;
       }
       const norm = normaliseMetric(link.metrics[metric], metric);

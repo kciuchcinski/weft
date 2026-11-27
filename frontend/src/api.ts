@@ -1,4 +1,4 @@
-import type { FigureData } from "./types";
+import type { Alphabet, FigureData } from "./types";
 import type { Session } from "./state/store";
 
 const UNREACHABLE = "Couldn’t reach the Weft server. Check the backend is running, then try again.";
@@ -76,6 +76,7 @@ type OnStatus = (status: string) => void;
 export interface JobParams {
   engine?: string; // "diamond" | "parasail"
   mode?: string; // "global" | "local" (parasail only)
+  alphabet?: Alphabet; // "protein" | "dna" (dna: parasail only)
   identity_cutoff?: number; // minimum identity to keep a link (0–1)
   evalue_cutoff?: number; // maximum E-value to keep a hit (DIAMOND only)
   separate_records?: string[]; // file names whose records each become their own sequence
@@ -86,6 +87,7 @@ function jobBody(base: Record<string, unknown>, params?: JobParams): Record<stri
   const body = { ...base };
   if (params?.engine) body.engine = params.engine;
   if (params?.mode) body.mode = params.mode;
+  if (params?.alphabet) body.alphabet = params.alphabet;
   if (params?.identity_cutoff != null) body.identity_cutoff = params.identity_cutoff;
   if (params?.evalue_cutoff != null) body.evalue_cutoff = params.evalue_cutoff;
   if (params?.separate_records?.length) body.separate_records = params.separate_records;

@@ -106,6 +106,7 @@ class JobStore:
                 job.paths,
                 engine=job.request.engine,
                 mode=job.request.mode,
+                alphabet=job.request.alphabet,
                 identity_cutoff=job.request.identity_cutoff,
                 evalue_cutoff=job.request.evalue_cutoff,
                 separate_records=job.request.separate_records,

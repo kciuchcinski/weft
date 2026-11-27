@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Literal, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+Alphabet = Literal["protein", "dna"]
 
 
 class Gene(BaseModel):
@@ -15,6 +17,10 @@ class Gene(BaseModel):
     end: int
     strand: int
     translation: str = ""
+    # Coding nucleotide sequence (5'→3' on the coding strand, joins spliced), used
+    # only by DNA alignment. Kept server-side: excluded from every dump, so the
+    # figure JSON and saved sessions don't carry ~3× the protein sequence per gene.
+    dna: str = Field(default="", exclude=True)
 
 
 class Locus(BaseModel):
@@ -66,17 +72,28 @@ class Group(BaseModel):
     hidden: bool = False
 
 
+class AlignmentInfo(BaseModel):
+    """How the links were computed. Optional on FigureData so sessions saved before
+    it existed still load; the client then infers engine/mode from the links."""
+
+    engine: str
+    mode: Optional[str] = None  # global | local (parasail only)
+    alphabet: Alphabet = "protein"
+
+
 class FigureData(BaseModel):
     schemaVersion: int = 1
     clusters: list[Cluster] = []
     links: list[Link] = []
     groups: list[Group] = []
+    alignment: Optional[AlignmentInfo] = None
 
 
 class JobRequest(BaseModel):
     upload_token: Optional[str] = None
     engine: str = "parasail"  # parasail | diamond (diamond needs the binary on PATH)
     mode: str = "global"  # global | local — only consumed by the parasail engine
+    alphabet: Alphabet = "protein"  # protein | dna — dna needs the parasail engine
     scope: str = "all-vs-all"  # all-vs-all | adjacent
     identity_cutoff: float = 0.3
     evalue_cutoff: float = 1e-3

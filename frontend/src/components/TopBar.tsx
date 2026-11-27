@@ -82,10 +82,11 @@ export default function TopBar() {
     ? data.clusters.reduce((n, c) => n + c.loci.reduce((m, l) => m + l.genes.length, 0), 0)
     : 0;
   const align = describeAlignment(data);
-  const alignLabel = align.engine
+  const engineLabel = align.engine && align.alphabet === "dna" ? `${align.engine}, DNA` : align.engine;
+  const alignLabel = engineLabel
     ? align.mode
-      ? `${align.mode} mode (${align.engine})`
-      : align.engine
+      ? `${align.mode} mode (${engineLabel})`
+      : engineLabel
     : null;
 
   const onNew = () => useStore.getState().newSession();

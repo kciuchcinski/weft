@@ -120,6 +120,10 @@ Compare your result with `examples/OXA-232/Figure1/`.
     each matching region gets its own ribbon.
   - *DIAMOND*: for inputs above the exact-alignment limit (800 unique proteins, or proteins
     longer than 5,000 aa).
+  - *Compare → DNA*: runs Global or Local on the genes' coding DNA instead, to see
+    synonymous changes or overlapping genes. Alignment takes roughly 2–7× longer than for
+    proteins. Keep the identity cutoff well above 0.5 (default 0.6), because unrelated DNA
+    reaches about 50% identity by chance.
 - **Limits on the public instance.** Up to 100 sequences, 6,000 genes in total and 50 MB of
   uploads per job.
 - **Your data.** Uploaded files are deleted from the server 30 minutes after upload. The figure

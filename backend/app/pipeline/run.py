@@ -6,7 +6,7 @@ from collections.abc import Collection
 from typing import Callable, Optional
 
 from app.config import settings
-from app.core.models import Cluster, FigureData
+from app.core.models import AlignmentInfo, Cluster, FigureData
 from app.pipeline.errors import InputTooLarge
 from app.pipeline.grouping import build_groups
 from app.pipeline.ordering import order_clusters
@@ -16,11 +16,12 @@ from app.pipeline.similarity import compute_links
 Progress = Optional[Callable[[float, str], None]]
 
 
-def enforce_limits(clusters: list[Cluster]) -> None:
+def enforce_limits(clusters: list[Cluster], alphabet: str = "protein") -> None:
     """Reject oversized input before the expensive alignment step runs.
 
     Guards are conservative for an open, hosted beta where uploads are
-    uncontrolled and the default engine (parasail) is exact O(N²) pairwise.
+    uncontrolled and the default engine (parasail) is exact O(N²) pairwise. The
+    per-sequence limit applies to whatever is aligned: proteins, or coding DNA.
     """
     if len(clusters) > settings.max_clusters:
         raise InputTooLarge(
@@ -34,7 +35,7 @@ def enforce_limits(clusters: list[Cluster]) -> None:
         for locus in c.loci:
             for g in locus.genes:
                 gene_count += 1
-                longest = max(longest, len(g.translation))
+                longest = max(longest, len(g.dna if alphabet == "dna" else g.translation))
     if gene_count > settings.max_total_genes:
         raise InputTooLarge(
             f"{gene_count} genes exceeds the limit of {settings.max_total_genes}. "
@@ -42,8 +43,8 @@ def enforce_limits(clusters: list[Cluster]) -> None:
         )
     if longest > settings.max_sequence_length:
         raise InputTooLarge(
-            f"A sequence of {longest} residues exceeds the per-sequence limit of "
-            f"{settings.max_sequence_length}."
+            f"A sequence of {longest} {'nt' if alphabet == 'dna' else 'residues'} exceeds "
+            f"the per-sequence limit of {settings.max_sequence_length}."
         )
 
 
@@ -70,6 +71,7 @@ def run_pipeline(
     paths: list[str],
     engine: str = "parasail",
     mode: str = "global",
+    alphabet: str = "protein",
     identity_cutoff: float = 0.3,
     evalue_cutoff: float = 1e-3,
     as_separate_clusters: bool = False,
@@ -84,14 +86,16 @@ def run_pipeline(
     clusters = parse_files(
         paths, as_separate_clusters=as_separate_clusters, separate_records=separate_records
     )
-    enforce_limits(clusters)
+    enforce_limits(clusters, alphabet)
 
     gene_count = sum(len(locus.genes) for c in clusters for locus in c.loci)
-    report(0.30, f"Aligning {gene_count} genes ({engine})")
+    what = "DNA" if alphabet == "dna" else "proteins"
+    report(0.30, f"Aligning {gene_count} genes ({engine}, {what})")
     links = compute_links(
         clusters,
         engine=engine,
         mode=mode,
+        alphabet=alphabet,
         identity_cutoff=identity_cutoff,
         evalue_cutoff=evalue_cutoff,
         progress=progress,
@@ -110,4 +114,7 @@ def run_pipeline(
         clusters=ordered,
         links=links,
         groups=groups,
+        alignment=AlignmentInfo(
+            engine=engine, mode=mode if engine == "parasail" else None, alphabet=alphabet
+        ),
     )

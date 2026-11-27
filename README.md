@@ -32,7 +32,8 @@ Genes are taken from CDS features. Records with no CDS features are drawn but no
 
 ### Protein comparison
 
-Every protein is compared with every protein from the other clusters. Three methods are
+Every protein is compared with every protein from the other clusters (see
+[DNA comparison](#dna-comparison) for comparing coding DNA instead). Three methods are
 available:
 
 | Method | Algorithm | Output per protein pair |
@@ -44,11 +45,32 @@ available:
 Metrics stored for each link:
 
 - **Identity:** identical positions / alignment length (gaps included)
-- **Similarity:** positive-scoring positions / alignment length
+- **Similarity:** positive-scoring positions / alignment length (proteins only)
 - **Coverage:** the smaller of the two aligned fractions (query span / query length, subject span / subject length)
 - **Bitscore and E-value:** DIAMOND only
 
 In local mode, each ribbon spans only the aligned region of each protein.
+
+### DNA comparison
+
+**Compare → DNA** runs Global or Local on each gene's coding DNA instead of its protein. It
+shows differences that leave the protein unchanged, such as synonymous substitutions, and
+shared sequence between overlapping genes in different reading frames. DIAMOND is not
+available for DNA.
+
+| | Protein | DNA |
+|---|---|---|
+| Sequence | CDS translation | CDS nucleotides on the coding strand (joins spliced) |
+| Scoring | BLOSUM62, gap open 11, extend 1 | Match +2, mismatch −3 (BLASTN), gap open 5, extend 2; ambiguity codes score as mismatches |
+| Local mode: shortest region kept | 5 aa | 50 nt |
+| Local mode: E-value parameters | λ 0.267, K 0.041 | λ 0.625, K 0.41 |
+| Similarity metric | Reported | Not reported (it equals identity) |
+| Default identity cutoff | 0.3 | 0.6 |
+
+Unrelated DNA reaches about 50% identity in a global alignment by chance, against about 16%
+for unrelated protein, so the DNA cutoff must sit well above 0.5. Shorter DNA regions are
+dropped because, across many gene pairs, chance matches under 50 nt are common enough to
+chain unrelated genes into one similarity group.
 
 ### Similarity groups
 
@@ -146,10 +168,10 @@ Default per-job limits:
 |---|---|---|
 | Clusters | 100 | `MAX_CLUSTERS` |
 | Genes, total | 6,000 | `MAX_TOTAL_GENES` |
-| Protein length | 20,000 aa | `MAX_SEQUENCE_LENGTH` |
+| Sequence length (aa, or nt in DNA mode) | 20,000 | `MAX_SEQUENCE_LENGTH` |
 | Upload size | 50 MB | `MAX_UPLOAD_BYTES` (bytes) |
-| Parasail: unique proteins | 800 | fixed |
-| Parasail: protein length | 5,000 aa | fixed |
+| Parasail: unique proteins (or coding sequences in DNA mode) | 800 | fixed |
+| Parasail: protein length | 5,000 aa (15,003 nt in DNA mode) | fixed |
 
 Server settings: `MAX_CONCURRENT_JOBS` (default 2), `JOB_TIMEOUT_SECONDS` (300),
 `SCRATCH_TTL_SECONDS` (1,800) and `DEFAULT_ENGINE` (`parasail`).

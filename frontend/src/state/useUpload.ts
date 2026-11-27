@@ -45,13 +45,14 @@ export function useUpload() {
   const runStaged = async () => {
     const files = useStore.getState().staged;
     if (!files.length || loading) return;
-    const { engine, mode, identityCutoff, evalueCutoff, separateRecords } = useStore.getState();
+    const { engine, mode, alphabet, identityCutoff, evalueCutoff, separateRecords } = useStore.getState();
     setLoading(true);
     try {
       setData(
         await runUploadJob(files, setJobStatus, {
           engine,
           mode,
+          alphabet,
           identity_cutoff: identityCutoff,
           evalue_cutoff: evalueCutoff,
           separate_records: files.filter((f) => separateRecords[f.name]).map((f) => f.name),

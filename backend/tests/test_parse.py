@@ -68,6 +68,61 @@ class ParseGenbankTests(unittest.TestCase):
         self.assertIn("product", gene.names)
 
 
+# A minus-strand CDS split across two exons, so the coding DNA must be spliced and
+# reverse-complemented: join(1..6, 10..15) = ATGGCC + GTAATG, read on the minus strand.
+SPLICED_MINUS_GBK = """LOCUS       demo                      30 bp    DNA     linear   UNK 01-JAN-1980
+DEFINITION  demo.
+ACCESSION   demo
+VERSION     demo
+FEATURES             Location/Qualifiers
+     CDS             complement(join(1..6,10..15))
+                     /locus_tag="LT1"
+                     /translation="MVT"
+ORIGIN
+        1 atggccattg taatgggccg ctgaaagggt
+//
+"""
+
+
+class CodingDnaTests(unittest.TestCase):
+    def _parse_gbk(self, text: str):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "demo.gbk"
+            path.write_text(text)
+            return parse_files([str(path)])
+
+    def test_genbank_cds_dna_is_spliced_on_the_coding_strand(self) -> None:
+        gene = self._parse_gbk(SPLICED_MINUS_GBK)[0].loci[0].genes[0]
+        self.assertEqual(gene.dna, "CATTACGGCCAT")
+        # A /translation qualifier still wins over translating the DNA.
+        self.assertEqual(gene.translation, "MVT")
+
+    def test_dna_stays_out_of_the_figure_json(self) -> None:
+        cluster = self._parse_gbk(SPLICED_MINUS_GBK)[0]
+        dumped = cluster.model_dump()["loci"][0]["genes"][0]
+        self.assertNotIn("dna", dumped)
+        self.assertNotIn("CATTACGGCCAT", cluster.model_dump_json())
+
+    def test_gff_minus_strand_cds_dna_is_reverse_complemented(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "sample.fasta").write_text(">ctg1\nATGGCCATTGTAATGGGCCGCTGAAAGGGTGCCCGATAG\n")
+            (root / "sample.gff3").write_text(
+                "##gff-version 3\n"
+                "ctg1\tunit\tCDS\t1\t12\t.\t-\t0\tID=cds1\n"
+            )
+            clusters = parse_files([str(root / "sample.gff3"), str(root / "sample.fasta")])
+        self.assertEqual(clusters[0].loci[0].genes[0].dna, "TACAATGGCCAT")
+
+    def test_record_without_sequence_has_no_dna(self) -> None:
+        # CONTIG-style records carry features but no ORIGIN; the gene keeps its
+        # /translation and simply sits out DNA alignment.
+        no_origin = SPLICED_MINUS_GBK.split("ORIGIN")[0] + "CONTIG      join(ABCD01000001.1:1..30)\n//\n"
+        gene = self._parse_gbk(no_origin)[0].loci[0].genes[0]
+        self.assertEqual(gene.dna, "")
+        self.assertEqual(gene.translation, "MVT")
+
+
 class SeparateRecordsTests(unittest.TestCase):
     def _write_two_record_files(self, root: Path) -> list[str]:
         two = MULTI_VALUE_GBK + MULTI_VALUE_GBK.replace("demo", "demo2")

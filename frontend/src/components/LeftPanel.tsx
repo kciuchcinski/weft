@@ -6,17 +6,18 @@ import { errorMessage, fetchCapabilities, loadExampleSession } from "../api";
 import { GENBANK_RE, useUpload } from "../state/useUpload";
 import { availableFields, computeColours, hiddenGeneUids, OTHER_ID, PALETTE_NAMES, type ColourBy } from "../render/palette";
 import {
+  alignmentAlphabet,
   availableMetrics,
   CUSTOM_GROUP_LABEL_FIELD,
   effectiveLanes,
-  geneAaLengths,
+  geneResidueLengths,
   hasPartialSpans,
-  linkFragmentAa,
+  linkFragmentLength,
   metricLowerIsBetter,
   type GeneShapeKind,
 } from "../render/layout";
 import { saveFile } from "../download";
-import type { FigureData, MetricKey } from "../types";
+import type { Alphabet, FigureData, MetricKey } from "../types";
 
 const GENE_SHAPES: { value: GeneShapeKind; label: string }[] = [
   { value: "triangle", label: "Triangle" },
@@ -34,6 +35,9 @@ const METRIC_INFO: Record<MetricKey, string> = {
   evalue: "Expected number of hits this strong by chance. Lower (nearer 0) = more significant.",
   jaccard: "Jaccard index of shared content (0–1). Higher = more similar.",
 };
+
+// Segment captions for "Compare" (what the next job aligns).
+const ALPHABET_LABEL: Record<Alphabet, string> = { protein: "Proteins", dna: "DNA" };
 
 // Segment captions for "Colour by". The "cluster" mode colours each row, which the
 // UI calls a sequence everywhere else.
@@ -414,6 +418,8 @@ export default function LeftPanel() {
   const setEngine = useStore((s) => s.setEngine);
   const mode = useStore((s) => s.mode);
   const setMode = useStore((s) => s.setMode);
+  const alphabet = useStore((s) => s.alphabet);
+  const setAlphabet = useStore((s) => s.setAlphabet);
   const identityCutoff = useStore((s) => s.identityCutoff);
   const setIdentityCutoff = useStore((s) => s.setIdentityCutoff);
   const evalueCutoff = useStore((s) => s.evalueCutoff);
@@ -467,8 +473,10 @@ export default function LeftPanel() {
       .then((c) => {
         setEngines(c.engines);
         // If a persisted session selected an engine this server can't run, fall
-        // back to its default so the next upload doesn't fail.
-        if (!c.engines.includes(useStore.getState().engine)) setEngine(c.defaultEngine);
+        // back to its default so the next upload doesn't fail. DNA can't use
+        // DIAMOND, so it falls back to parasail whatever the server prefers.
+        const { engine: current, alphabet: compared } = useStore.getState();
+        if (!c.engines.includes(current)) setEngine(compared === "dna" ? "parasail" : c.defaultEngine);
       })
       .catch(() => setEngines(["parasail"]));
   }, [setEngine]);
@@ -509,14 +517,16 @@ export default function LeftPanel() {
     ? metricAvail
     : ["identity", "similarity", "coverage", "bitscore", "evalue"];
 
-  // Min-fragment-length filter applies only to partial (parasail-local) links.
+  // Min-fragment-length filter applies only to partial (parasail-local) links, in
+  // the loaded alignment's unit (aa, or nt for DNA).
   const spanned = hasPartialSpans(data);
+  const fragUnit = alignmentAlphabet(data) === "dna" ? "nt" : "aa";
   const fragMax = (() => {
     if (!spanned || !data) return 0;
-    const aaLens = geneAaLengths(data);
+    const lens = geneResidueLengths(data);
     let max = 0;
     for (const l of data.links) {
-      const f = linkFragmentAa(l, aaLens);
+      const f = linkFragmentLength(l, lens);
       if (f != null && f > max) max = f;
     }
     return Math.max(10, Math.ceil(max));
@@ -571,12 +581,18 @@ export default function LeftPanel() {
   };
 
   // One-line description of the selected method, shown under the picker.
+  const dna = alphabet === "dna";
   const methodHint =
     engine === "parasail"
       ? mode === "local"
-        ? "Exact pairwise — finds shared sub-regions (domains)."
-        : "Exact pairwise — whole-protein comparison."
+        ? dna
+          ? "Exact pairwise on coding DNA — finds shared stretches of at least 50 nt."
+          : "Exact pairwise — finds shared sub-regions (domains)."
+        : dna
+          ? "Exact pairwise on coding DNA — whole-gene comparison."
+          : "Exact pairwise — whole-protein comparison."
       : "Fast heuristic search — best for large datasets.";
+  const diamondNote = dna ? " (proteins only)" : engines.includes("diamond") ? "" : " (unavailable on this server)";
 
   const runLabel = loading
     ? "Running…"
@@ -648,6 +664,17 @@ export default function LeftPanel() {
 
           {/* 2 — Method */}
           <div className="flat-divider" />
+          {/* A div, not a <label>, so clicking the caption doesn't press a segment. */}
+          <div className="field compact-field" role="group" aria-label="Compare">
+            <span>Compare</span>
+            <div className="segmented segmented-fill">
+              {(["protein", "dna"] as Alphabet[]).map((a) => (
+                <button key={a} className={"seg" + (alphabet === a ? " active" : "")} aria-pressed={alphabet === a} onClick={() => setAlphabet(a)}>
+                  {ALPHABET_LABEL[a]}
+                </button>
+              ))}
+            </div>
+          </div>
           <label className="field compact-field">
             <span>Alignment method</span>
             <select
@@ -661,10 +688,10 @@ export default function LeftPanel() {
                 }
               }}
             >
-              <option value="parasail-global">Global — compare whole proteins</option>
+              <option value="parasail-global">Global — compare whole {dna ? "genes" : "proteins"}</option>
               <option value="parasail-local">Local — find matching regions</option>
-              <option value="diamond" disabled={!engines.includes("diamond")}>
-                DIAMOND — fast for large datasets{engines.includes("diamond") ? "" : " (unavailable on this server)"}
+              <option value="diamond" disabled={dna || !engines.includes("diamond")}>
+                DIAMOND — fast for large datasets{diamondNote}
               </option>
             </select>
           </label>
@@ -672,7 +699,10 @@ export default function LeftPanel() {
 
           <div className="upload-thresholds">
             <SliderField label="Identity cutoff" value={identityCutoff} min={0} max={1} step={0.05} onChange={setIdentityCutoff} />
-            <p className="field-hint">Links below this aren't kept, and genes are grouped into similarity groups at this threshold.</p>
+            <p className="field-hint">
+              Links below this aren't kept, and genes are grouped into similarity groups at this threshold.
+              {dna && " Unrelated DNA aligns at about 50% identity by chance, so keep this well above 0.5."}
+            </p>
             {engine === "diamond" && (
               <label className="field-inline">
                 <span>Max E-value</span>
@@ -818,7 +848,7 @@ export default function LeftPanel() {
           <p className="muted">Filters the displayed links only. Similarity groups (and their colours) come from the identity cutoff used for the alignment.</p>
           {spanned && (
             <>
-              <SliderField label="Minimum matching region (aa)" value={minFragment} min={0} max={fragMax} step={1} onChange={(v) => setStyle({ minFragmentAa: v })} />
+              <SliderField label={`Minimum matching region (${fragUnit})`} value={minFragment} min={0} max={fragMax} step={1} onChange={(v) => setStyle({ minFragmentAa: v })} />
               <p className="muted">Hides local-alignment links whose matching region is shorter than this length.</p>
             </>
           )}

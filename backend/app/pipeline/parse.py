@@ -30,7 +30,7 @@ NON_GENE_TYPES = frozenset({"source", "gene"})
 # label or tooltip row — /seq in particular is a multi-hundred-character nucleotide
 # blob that some annotation pipelines write per CDS — and carrying them would bloat
 # the figure JSON for every gene. The protein sequence is kept separately on
-# Gene.translation; the nucleotide sequence is recoverable from the record.
+# Gene.translation, and the coding DNA (server-side only) on Gene.dna.
 SEQUENCE_QUALIFIERS = frozenset({"translation", "seq"})
 
 
@@ -76,12 +76,33 @@ def _pick_label(names: dict[str, str], fallback: str) -> str:
     return fallback
 
 
+def _dna_string(seq: Seq | None) -> str:
+    """Coding DNA as uppercase text; empty when the record carries no sequence."""
+    if seq is None:
+        return ""
+    try:
+        return str(seq).upper()
+    except Exception:  # Bio.Seq.UndefinedSequenceError on sequence-less records
+        return ""
+
+
 def _gene_from_feature(feature: SeqFeature, record, translate: bool = True) -> Gene:
+    """`translate` marks a coding feature: it gets a protein (from /translation, else
+    translated) and its coding DNA. Other features get neither and aren't aligned."""
     names = _flatten_qualifiers(feature.qualifiers)
     translation = feature.qualifiers.get("translation", [None])[0]
-    if not translation and translate:
+    dna = None
+    if translate:
+        # extract() splices joins and reverse-complements minus-strand features, so
+        # this reads 5'→3' on the coding strand. Records without sequence (e.g.
+        # CONTIG-only GenBank) raise here; such genes just sit out DNA alignment.
         try:
-            translation = str(feature.extract(record.seq).translate(to_stop=True))
+            dna = feature.extract(record.seq)
+        except Exception:
+            dna = None
+    if not translation and dna is not None:
+        try:
+            translation = str(dna.translate(to_stop=True))
         except Exception:
             translation = ""
     uid = str(uuid.uuid4())
@@ -94,6 +115,7 @@ def _gene_from_feature(feature: SeqFeature, record, translate: bool = True) -> G
         end=int(location.end),
         strand=int(location.strand) if location.strand else 0,
         translation=translation or "",
+        dna=_dna_string(dna),
     )
 
 
@@ -210,11 +232,13 @@ def parse_gff_with_fasta(path: str, fasta_path: str) -> list[Cluster]:
             start_i, end_i = int(start), int(end)
             seq = _lookup_seq(seq_index, seqid)
             translation = names.get("translation", "")
-            if not translation and seq is not None:
+            cds = None
+            if seq is not None:
+                cds = seq[start_i - 1 : end_i]
+                if strand == "-":
+                    cds = cds.reverse_complement()
+            if not translation and cds is not None:
                 try:
-                    cds = seq[start_i - 1 : end_i]
-                    if strand == "-":
-                        cds = cds.reverse_complement()
                     translation = str(cds.translate(to_stop=True))
                 except Exception:
                     translation = ""
@@ -228,6 +252,7 @@ def parse_gff_with_fasta(path: str, fasta_path: str) -> list[Cluster]:
                     end=end_i,
                     strand=-1 if strand == "-" else 1 if strand == "+" else 0,
                     translation=translation,
+                    dna=_dna_string(cds),
                 )
             )
 

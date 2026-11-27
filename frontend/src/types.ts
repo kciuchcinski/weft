@@ -48,8 +48,8 @@ export interface Link {
   query: string;
   target: string;
   metrics: LinkMetrics;
-  // Aligned sub-region on each protein as fractions [0,1] of protein length,
-  // N→C terminus. Present for local (partial-similarity) alignments so the ribbon
+  // Aligned sub-region on each gene as fractions [0,1] of its aligned sequence
+  // (protein N→C, or coding DNA 5'→3'). Present for local (partial-similarity) alignments so the ribbon
   // anchors to just the matched region; absent for whole-gene links.
   query_start?: number;
   query_end?: number;
@@ -65,9 +65,21 @@ export interface Group {
   hidden?: boolean;
 }
 
+/** What a similarity job compared: proteins, or each gene's coding DNA. */
+export type Alphabet = "protein" | "dna";
+
+/** How the links were computed. Absent from sessions saved before it existed;
+ * describeAlignment then infers engine/mode from the links. */
+export interface AlignmentInfo {
+  engine: string; // "parasail" | "diamond"
+  mode?: string | null; // "global" | "local" (parasail only)
+  alphabet?: Alphabet;
+}
+
 export interface FigureData {
   schemaVersion: number;
   clusters: Cluster[];
   links: Link[];
   groups: Group[];
+  alignment?: AlignmentInfo | null;
 }

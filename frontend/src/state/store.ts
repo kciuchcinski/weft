@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { FigureData, MetricKey } from "../types";
+import type { Alphabet, FigureData, MetricKey } from "../types";
 import { DEFAULT_PALETTE, PALETTES, computeColours, type ColourBy, type CustomGroup } from "../render/palette";
 import { DEFAULT_STYLE, makeConfig, type StyleConfig } from "../render/style";
 import { availableMetrics, buildScene, computeCenteringOffsets, effectiveLanes, restoreHiddenInLane, visibleLaneIndices } from "../render/layout";
@@ -42,6 +42,8 @@ export interface SessionView {
   engine: string;
   /** parasail alignment mode for the next job ("global" | "local"). */
   mode: string;
+  /** What the next job compares: proteins, or coding DNA (parasail only). */
+  alphabet: Alphabet;
   /** Minimum identity (0–1) to keep a link when the next job runs. */
   identityCutoff: number;
   /** Maximum E-value to keep a hit when the next job runs (DIAMOND only). */
@@ -57,6 +59,11 @@ export interface Session {
 /** Version stamped on every saved session. backend/tests/test_example_session.py
  * reads this line to check the bundled example, so keep it a plain literal. */
 export const SESSION_SCHEMA_VERSION = 1;
+
+/** Identity cutoff offered for each alphabet. Unrelated DNA already aligns
+ * globally at ~50 % identity by chance (four letters), against ~16 % for protein,
+ * so the protein default would link every DNA gene pair. */
+export const DEFAULT_IDENTITY_CUTOFF: Record<Alphabet, number> = { protein: 0.3, dna: 0.6 };
 
 const SESSION_STORAGE_KEY = "weft.session.v1";
 
@@ -82,7 +89,8 @@ function defaultSessionView(): SessionView {
     // server's advertised default if the stored engine isn't runnable.
     engine: "parasail",
     mode: "global",
-    identityCutoff: 0.3,
+    alphabet: "protein",
+    identityCutoff: DEFAULT_IDENTITY_CUTOFF.protein,
     evalueCutoff: 1e-3,
   };
 }
@@ -164,6 +172,7 @@ function snapshotOf(s: AppState): Session {
       style: s.style,
       engine: s.engine,
       mode: s.mode,
+      alphabet: s.alphabet,
       identityCutoff: s.identityCutoff,
       evalueCutoff: s.evalueCutoff,
     },
@@ -192,6 +201,7 @@ function sessionToState(session: Session) {
     style: { ...DEFAULT_STYLE, ...(session.view.style ?? {}) },
     engine: session.view.engine ?? "parasail",
     mode: session.view.mode ?? "global",
+    alphabet: session.view.alphabet ?? "protein",
     identityCutoff: session.view.identityCutoff ?? 0.3,
     evalueCutoff: session.view.evalueCutoff ?? 1e-3,
     jobStatus: "idle",
@@ -265,6 +275,9 @@ interface AppState extends SessionView {
   setActiveMetric: (m: MetricKey) => void;
   setEngine: (engine: string) => void;
   setMode: (mode: string) => void;
+  /** Switch what the next job compares. A cutoff still at the old alphabet's
+   * default moves to the new one's; a cutoff the user chose is kept. */
+  setAlphabet: (alphabet: Alphabet) => void;
   setIdentityCutoff: (v: number) => void;
   setEvalueCutoff: (v: number) => void;
   togglePanel: () => void;
@@ -362,6 +375,7 @@ export const useStore = create<AppState>((set, get) => {
   style: { ...DEFAULT_STYLE, ...(initialView.style ?? {}) },
   engine: initialView.engine ?? "parasail",
   mode: initialView.mode ?? "global",
+  alphabet: initialView.alphabet ?? "protein",
   identityCutoff: initialView.identityCutoff ?? 0.3,
   evalueCutoff: initialView.evalueCutoff ?? 1e-3,
   panelCollapsed: false,
@@ -574,6 +588,16 @@ export const useStore = create<AppState>((set, get) => {
   setActiveMetric: hist("metric", (activeMetric) => set({ activeMetric })),
   setEngine: hist("engine", (engine) => set({ engine })),
   setMode: hist("mode", (mode) => set({ mode })),
+  setAlphabet: hist("alphabet", (alphabet) =>
+    set((s) => {
+      if (alphabet === s.alphabet) return {};
+      // DIAMOND is protein-only, so DNA falls back to exact global alignment.
+      const engine = alphabet === "dna" && s.engine === "diamond" ? "parasail" : s.engine;
+      const mode = engine !== s.engine ? "global" : s.mode;
+      const atDefault = Math.abs(s.identityCutoff - DEFAULT_IDENTITY_CUTOFF[s.alphabet]) < 1e-9;
+      const identityCutoff = atDefault ? DEFAULT_IDENTITY_CUTOFF[alphabet] : s.identityCutoff;
+      return { alphabet, engine, mode, identityCutoff };
+    })),
   setIdentityCutoff: hist("identity", (identityCutoff) => set({ identityCutoff })),
   setEvalueCutoff: hist("evalue", (evalueCutoff) => set({ evalueCutoff })),
   togglePanel: () => set((s) => ({ panelCollapsed: !s.panelCollapsed })),
