@@ -77,6 +77,25 @@ const QUALIFIER_PRIORITY = [
 // what was found before how well it scored.
 const STAT_SUFFIX = /_(bits|evalue|e_value|score|function_sig|sig|coverage|pident)$/i;
 
+// E-value qualifiers (PFAM1_evalue, evalue, i-Evalue…) often carry float noise
+// from upstream tools, e.g. "1.4999999999999998e-43".
+const EVALUE_KEY = /(^|[_-])e_?value$/i;
+// Scientific notation only ("1.4999999999999998e-43", "3E-5"), so plain numbers
+// and free text in an E-value-named field are left exactly as written.
+const EVALUE_FORMAT = /^[+-]?\d+(\.\d+)?e[+-]?\d+$/i;
+
+/** Round an E-value qualifier to two significant figures ("1.5e-43"). Only
+ * applies when both the field name and the value look like an E-value. */
+function tidyQualifier(key: string, value: string): string {
+  const s = value.trim();
+  if (!EVALUE_KEY.test(key) || !EVALUE_FORMAT.test(s)) return value;
+  const v = Number(s);
+  // 0 here means the exponent underflowed (e.g. "1e-400"); keep it as written.
+  if (!Number.isFinite(v) || v === 0) return value;
+  // Stay in scientific notation; drop a redundant ".0" ("3.0e-5" → "3e-5").
+  return v.toExponential(1).replace(/\.0e/, "e");
+}
+
 /**
  * A gene's qualifiers ordered for display: functional annotation first (see
  * QUALIFIER_PRIORITY), then hit statistics, then everything else alphabetically.
@@ -96,7 +115,9 @@ export function qualifierEntries(gene: Gene, max = 0): [string, string][] {
   };
   // "-" is the no-hit placeholder used by PFAM/ECOD/PHROGS annotation tables.
   const empty = (v: string) => v.trim() === "-";
-  const entries = Object.entries(gene.names).filter(([, v]) => v !== "" && v != null);
+  const entries = Object.entries(gene.names)
+    .filter(([, v]) => v !== "" && v != null)
+    .map(([k, v]): [string, string] => [k, tidyQualifier(k, v)]);
   return entries
     .sort(
       (a, b) =>
