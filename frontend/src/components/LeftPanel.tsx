@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { HexColorInput, HexColorPicker } from "react-colorful";
-import { useStore } from "../state/store";
+import { BLAST_TASKS, useStore } from "../state/store";
 import { errorMessage, fetchCapabilities, loadExampleSession } from "../api";
 import { GENBANK_RE, useUpload } from "../state/useUpload";
 import { availableFields, computeColours, hiddenGeneUids, OTHER_ID, PALETTE_NAMES, type ColourBy } from "../render/palette";
@@ -28,6 +28,18 @@ const GENE_SHAPES: { value: GeneShapeKind; label: string }[] = [
   { value: "rounded", label: "Rounded block" },
   { value: "box", label: "Box" },
 ];
+
+// Whole-sequence (BLASTn) tasks: picker captions and the hint shown under it.
+const BLAST_TASK_LABEL: Record<(typeof BLAST_TASKS)[number], string> = {
+  blastn: "BLASTn",
+  "dc-megablast": "dc-megablast",
+  megablast: "megablast",
+};
+const BLAST_TASK_HINT: Record<string, string> = {
+  blastn: "BLASTn on whole records, intergenic DNA included — the most sensitive task; finds divergent shared regions on both strands.",
+  "dc-megablast": "Discontiguous megablast on whole records — built for cross-species matches; between BLASTn and megablast in sensitivity.",
+  megablast: "Megablast on whole records (BLAST's default task) — fastest; keeps close matches and drops divergent ones.",
+};
 
 // One-line explanation of each similarity metric, shown under the selector.
 const METRIC_INFO: Record<MetricKey, string> = {
@@ -589,7 +601,7 @@ export default function LeftPanel() {
   const dna = alphabet === "dna";
   const methodHint =
     engine === "blastn"
-      ? "BLASTn on whole records, intergenic DNA included — finds shared regions on both strands."
+      ? BLAST_TASK_HINT[mode] ?? BLAST_TASK_HINT.blastn
       : engine === "parasail"
       ? mode === "local"
         ? dna
@@ -686,11 +698,14 @@ export default function LeftPanel() {
           <label className="field compact-field">
             <span>Alignment method</span>
             <select
-              value={engine === "parasail" ? `parasail-${mode}` : engine}
+              value={engine === "parasail" || engine === "blastn" ? `${engine}-${mode}` : engine}
               onChange={(e) => {
                 const v = e.target.value;
-                if (v === "diamond" || v === "blastn") setEngine(v);
-                else {
+                if (v === "diamond") setEngine(v);
+                else if (v.startsWith("blastn-")) {
+                  setEngine("blastn");
+                  setMode(v.slice("blastn-".length));
+                } else {
                   setEngine("parasail");
                   setMode(v === "parasail-local" ? "local" : "global");
                 }
@@ -701,9 +716,11 @@ export default function LeftPanel() {
               <option value="diamond" disabled={dna || !engines.includes("diamond")}>
                 DIAMOND — fast for large datasets{diamondNote}
               </option>
-              <option value="blastn" disabled={!dna || !engines.includes("blastn")}>
-                Whole sequence — BLASTn{blastnNote}
-              </option>
+              {BLAST_TASKS.map((task) => (
+                <option key={task} value={`blastn-${task}`} disabled={!dna || !engines.includes("blastn")}>
+                  Whole sequence — {BLAST_TASK_LABEL[task]}{blastnNote}
+                </option>
+              ))}
             </select>
           </label>
           <p className="field-hint">{methodHint}</p>

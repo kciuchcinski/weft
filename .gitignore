@@ -26,3 +26,7 @@ bench/data/
 manuscript/
 grant/
 docs/
+
+# Working datasets
+examples/cl1
+cl1-plot.pdf

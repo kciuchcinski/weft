@@ -512,7 +512,11 @@ export function describeAlignment(data: FigureData | null): { engine: string | n
   const alphabet = alignmentAlphabet(data);
   const info = data?.alignment;
   if (info) {
-    if (info.engine === "blastn") return { engine: "BLASTn", mode: "whole-sequence", alphabet };
+    if (info.engine === "blastn") {
+      // Figures from before BLASTn tasks existed record no mode: they ran blastn.
+      const task = info.mode && info.mode !== "blastn" ? info.mode : "BLASTn";
+      return { engine: task, mode: "whole-sequence", alphabet };
+    }
     return { engine: info.engine === "diamond" ? "DIAMOND" : info.engine, mode: info.mode ?? null, alphabet };
   }
   if (!data || data.links.length === 0) return { engine: null, mode: null, alphabet };

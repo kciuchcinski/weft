@@ -124,10 +124,11 @@ Compare your result with `examples/OXA-232/Figure1/`.
     synonymous changes or overlapping genes. Alignment takes roughly 2–7× longer than for
     proteins. Keep the identity cutoff well above 0.5 (default 0.6), because unrelated DNA
     reaches about 50% identity by chance.
-  - *Compare → DNA, Whole sequence — BLASTn*: compares whole records, intergenic DNA
-    included, and draws ribbons between matching stretches of sequence (Easyfig-style). Blue
-    ribbons cross over and mark inversions. Genes covered by a match are still grouped and
-    coloured.
+  - *Compare → DNA, Whole sequence*: compares whole records, intergenic DNA included, and
+    draws ribbons between matching stretches of sequence (Easyfig-style). Pick the BLAST task:
+    BLASTn (most sensitive, the default), dc-megablast, or megablast (fastest, close matches
+    only). Blue ribbons cross over and mark inversions. Genes covered by a match are still
+    grouped and coloured.
 - **Limits on the public instance.** Up to 100 sequences, 6,000 genes in total and 50 MB of
   uploads per job.
 - **Your data.** Uploaded files are deleted from the server 30 minutes after upload. The figure

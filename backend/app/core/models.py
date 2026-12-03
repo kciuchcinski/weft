@@ -100,7 +100,8 @@ class AlignmentInfo(BaseModel):
     it existed still load; the client then infers engine/mode from the links."""
 
     engine: str  # parasail | diamond | blastn (whole sequence)
-    mode: Optional[str] = None  # global | local (parasail only)
+    # parasail: global | local. blastn: the BLASTn task (blastn | dc-megablast | megablast).
+    mode: Optional[str] = None
     alphabet: Alphabet = "protein"
 
 
@@ -120,7 +121,9 @@ class JobRequest(BaseModel):
     # parasail | diamond | blastn. diamond and blastn need their binary on PATH;
     # blastn compares whole records (DNA only) rather than genes.
     engine: str = "parasail"
-    mode: str = "global"  # global | local — only consumed by the parasail engine
+    # parasail: global | local. blastn: the BLASTn task (blastn | dc-megablast |
+    # megablast); "global" there means blastn. Ignored by diamond.
+    mode: str = "global"
     alphabet: Alphabet = "protein"  # protein | dna — dna needs the parasail engine
     scope: str = "all-vs-all"  # all-vs-all | adjacent
     identity_cutoff: float = 0.3

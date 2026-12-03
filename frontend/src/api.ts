@@ -75,7 +75,7 @@ type OnStatus = (status: string) => void;
 /** Alignment job parameters (see backend JobRequest). */
 export interface JobParams {
   engine?: string; // "parasail" | "diamond" | "blastn" (whole sequence, DNA only)
-  mode?: string; // "global" | "local" (parasail only)
+  mode?: string; // parasail: "global" | "local"; blastn: "blastn" | "dc-megablast" | "megablast"
   alphabet?: Alphabet; // "protein" | "dna" (dna: parasail only)
   identity_cutoff?: number; // minimum identity to keep a link (0–1)
   evalue_cutoff?: number; // maximum E-value to keep a hit (DIAMOND and BLASTn)

@@ -41,7 +41,8 @@ export interface SessionView {
   /** Alignment engine used for the next similarity job ("parasail" | "diamond" |
    * "blastn", the last comparing whole records). */
   engine: string;
-  /** parasail alignment mode for the next job ("global" | "local"). */
+  /** Mode for the next job: parasail "global" | "local", or the BLASTn task
+   * ("blastn" | "dc-megablast" | "megablast") when the engine is "blastn". */
   mode: string;
   /** What the next job compares: proteins, or coding DNA (parasail only). */
   alphabet: Alphabet;
@@ -65,6 +66,19 @@ export const SESSION_SCHEMA_VERSION = 1;
  * globally at ~50 % identity by chance (four letters), against ~16 % for protein,
  * so the protein default would link every DNA gene pair. */
 export const DEFAULT_IDENTITY_CUTOFF: Record<Alphabet, number> = { protein: 0.3, dna: 0.6 };
+
+/** BLASTn tasks for whole-sequence comparison, most to least sensitive. The
+ * `mode` field carries the task when the engine is "blastn". */
+export const BLAST_TASKS = ["blastn", "dc-megablast", "megablast"] as const;
+
+/** A `mode` valid for `engine`: parasail takes global/local, BLASTn a task. Keeps
+ * a mode left over from another engine (or an older session) from reaching the
+ * backend, which rejects e.g. parasail with "megablast". */
+export function modeForEngine(engine: string, mode: string): string {
+  if (engine === "parasail") return mode === "local" ? "local" : "global";
+  if (engine === "blastn") return (BLAST_TASKS as readonly string[]).includes(mode) ? mode : "blastn";
+  return mode;
+}
 
 const SESSION_STORAGE_KEY = "weft.session.v1";
 
@@ -201,7 +215,7 @@ function sessionToState(session: Session) {
     rowNames: session.view.rowNames ?? {},
     style: { ...DEFAULT_STYLE, ...(session.view.style ?? {}) },
     engine: session.view.engine ?? "parasail",
-    mode: session.view.mode ?? "global",
+    mode: modeForEngine(session.view.engine ?? "parasail", session.view.mode ?? "global"),
     alphabet: session.view.alphabet ?? "protein",
     identityCutoff: session.view.identityCutoff ?? 0.3,
     evalueCutoff: session.view.evalueCutoff ?? 1e-3,
@@ -587,7 +601,7 @@ export const useStore = create<AppState>((set, get) => {
     })),
 
   setActiveMetric: hist("metric", (activeMetric) => set({ activeMetric })),
-  setEngine: hist("engine", (engine) => set({ engine })),
+  setEngine: hist("engine", (engine) => set((s) => ({ engine, mode: modeForEngine(engine, s.mode) }))),
   setMode: hist("mode", (mode) => set({ mode })),
   setAlphabet: hist("alphabet", (alphabet) =>
     set((s) => {
