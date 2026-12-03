@@ -164,8 +164,9 @@ def parse(req: ParseRequest):
 def get_job(job_id: str):
     job = job_store.get(job_id)
     if not job:
-        # Jobs live in memory, so a restarted server has forgotten them.
-        raise HTTPException(status_code=404, detail="Job not found; the server may have restarted. Run it again.")
+        # Jobs live in memory: a restarted server has forgotten them, and finished
+        # ones are dropped after the scratch TTL (see app.core.cleanup).
+        raise HTTPException(status_code=404, detail="Job not found; it may have expired or the server restarted. Run it again.")
     return job.public()
 
 

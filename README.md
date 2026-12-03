@@ -159,8 +159,9 @@ larger inputs.
 
 ## Data handling
 
-Uploaded files are deleted from the server 30 minutes after upload (`SCRATCH_TTL_SECONDS`). Figure state is stored
-only in the user's browser and in session files the user saves.
+Uploaded files are deleted from the server 30 minutes after upload, and computed results (held in memory) 30 minutes
+after their job finishes; both follow `SCRATCH_TTL_SECONDS`, and the cleanup runs every 10 minutes. Beyond that,
+figure state is stored only in the user's browser and in session files the user saves.
 
 ## Citation
 
