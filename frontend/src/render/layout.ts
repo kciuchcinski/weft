@@ -189,6 +189,9 @@ export interface LayoutConfig {
   legendFontSize: number;
   /** Horizontal gap between legend entries in world units. */
   legendSpacing: number;
+  /** Key mapping ribbon opacity to the active metric, beside the scale bar. Only
+   * drawn when `colourLinks` is off (neutral ribbons). */
+  showLinkLegend: boolean;
   // CDS (gene) labels — adaptive, horizontal, placed at render time (see labels.ts).
   showGeneLabels: GeneLabelMode;
   geneLabelFontSize: number;
@@ -237,6 +240,7 @@ export const DEFAULT_LAYOUT: LayoutConfig = {
   showLegend: true,
   legendFontSize: 13,
   legendSpacing: 18,
+  showLinkLegend: false,
   showGeneLabels: "never",
   geneLabelFontSize: 11,
   geneLabelField: "",
@@ -345,6 +349,30 @@ export interface Legend {
   fontSize: number;
 }
 
+/** Link-strength key: a ramp from the weakest to the strongest drawn ribbon, in
+ * the active metric, at the same opacities the ribbons use. One line beside the
+ * scale bar:
+ * `Title  lo [ramp] hi`. When every drawn link has the same value the ramp is
+ * flat and only `lowLabel` is shown. */
+export interface LinkLegend {
+  title: string;
+  titleX: number;
+  lowLabel: string;
+  lowX: number;
+  highLabel?: string;
+  highX: number;
+  /** Vertical centre of the row (text baseline is middle). */
+  y: number;
+  barX: number;
+  barY: number;
+  barW: number;
+  barH: number;
+  colour: string;
+  alphaLo: number;
+  alphaHi: number;
+  fontSize: number;
+}
+
 export interface Scene {
   genes: GeneShape[];
   loci: LocusLine[];
@@ -355,6 +383,7 @@ export interface Scene {
   links: LinkRibbon[];
   scaleBar?: ScaleBar;
   legend?: Legend;
+  linkLegend?: LinkLegend;
   bounds: { minX: number; minY: number; maxX: number; maxY: number };
 }
 
@@ -444,6 +473,24 @@ function spanToWorldX(g: GeneShape, f0: number, f1: number): [number, number] {
   const a = at(f0);
   const b = at(f1);
   return a <= b ? [a, b] : [b, a];
+}
+
+/** Capitalised metric names, for UI controls and the link-strength key. */
+export const METRIC_TITLE: Record<MetricKey, string> = {
+  identity: "Identity",
+  similarity: "Similarity",
+  coverage: "Coverage",
+  bitscore: "Bit score",
+  evalue: "E-value",
+  jaccard: "Jaccard",
+};
+
+/** Fill for ribbons without a shared gene colour, and for the link-strength key. */
+const NEUTRAL_LINK_COLOUR = "#9aa0a6";
+
+/** Ribbon fill opacity for a normalised metric value; shared by ribbons and their key. */
+function linkAlpha(norm: number, linkOpacity: number): number {
+  return Math.max(0, Math.min(1, (0.12 + 0.5 * norm) * linkOpacity));
 }
 
 /** Normalise a metric value to [0,1] for link opacity. */
@@ -808,6 +855,9 @@ export function buildScene(
 
   // Links between genes on vertically adjacent lanes.
   const links: LinkRibbon[] = [];
+  // Weakest and strongest drawn link (by normalised strength), for the key.
+  let weakest: { norm: number; value: number } | null = null;
+  let strongest: { norm: number; value: number } | null = null;
   // Protein lengths, only needed when the fragment-length filter is active.
   const aaLens = cfg.minFragmentAa > 0 ? geneAaLengths(data) : null;
   if (cfg.showLinks) {
@@ -823,6 +873,9 @@ export function buildScene(
         if (frag != null && frag < cfg.minFragmentAa) continue;
       }
       const norm = normaliseMetric(link.metrics[metric], metric);
+      const value = link.metrics[metric] as number; // non-null: passesThreshold
+      if (!weakest || norm < weakest.norm) weakest = { norm, value };
+      if (!strongest || norm > strongest.norm) strongest = { norm, value };
       const upper = a.lane < b.lane ? a : b;
       const lower = a.lane < b.lane ? b : a;
       const ca = geneColour.get(a.uid);
@@ -845,8 +898,8 @@ export function buildScene(
       links.push({
         ax0, ax1, ay: upper.y,
         bx0, bx1, by: lower.y,
-        colour: sameColour ? (ca as string) : "#9aa0a6",
-        alpha: Math.max(0, Math.min(1, (0.12 + 0.5 * norm) * cfg.linkOpacity)),
+        colour: sameColour ? (ca as string) : NEUTRAL_LINK_COLOUR,
+        alpha: linkAlpha(norm, cfg.linkOpacity),
         mx: (ax0 + ax1 + bx0 + bx1) / 4,
         my: (upper.y + lower.y) / 2,
         label: cfg.showLinkLabels ? formatMetric(link.metrics[metric], metric) : undefined,
@@ -922,6 +975,48 @@ export function buildScene(
     footerY = y + tick + cfg.scaleFontSize;
   }
 
+  // Link-strength key. Only meaningful with neutral ribbons: with gene colouring
+  // each ribbon's hue varies and a grey ramp would misdescribe them. It sits to the
+  // right of the scale bar, centred on its line; without a scale bar it takes the
+  // scale bar's row on its own.
+  let linkLegend: LinkLegend | undefined;
+  if (cfg.showLinkLegend && !cfg.colourLinks && weakest && strongest) {
+    // Same text size as the scale-bar label; the ramp is as tall as its end ticks.
+    const fs = cfg.scaleFontSize;
+    const gap = fs * 0.4;
+    const barH = 2 * Math.max(4, fs * 0.45);
+    const barW = barH * 6;
+    const title = METRIC_TITLE[metric];
+    const lowLabel = formatMetric(weakest.value, metric);
+    const flat = lowLabel === formatMetric(strongest.value, metric);
+    const highLabel = flat ? undefined : formatMetric(strongest.value, metric);
+    let titleX: number;
+    let y: number;
+    if (scaleBar) {
+      const labelRight = scaleBar.labelX + textWidth(scaleBar.label, scaleBar.fontSize) / 2;
+      titleX = Math.max(scaleBar.x1, labelRight) + cfg.scaleFontSize * 2;
+      y = scaleBar.y;
+    } else {
+      titleX = figMinX;
+      y = footerY + fs / 2;
+      footerY = y + fs / 2 + cfg.scaleFontSize;
+    }
+    const lowX = titleX + textWidth(title, fs) + gap * 2;
+    const barX = lowX + textWidth(lowLabel, fs) + gap;
+    const highX = barX + barW + gap;
+    const highW = highLabel ? textWidth(highLabel, fs) : 0;
+    linkLegend = {
+      title, titleX, lowLabel, lowX, highLabel, highX, y,
+      barX, barY: y - barH / 2, barW, barH,
+      colour: NEUTRAL_LINK_COLOUR,
+      alphaLo: linkAlpha(weakest.norm, cfg.linkOpacity),
+      alphaHi: linkAlpha(flat ? weakest.norm : strongest.norm, cfg.linkOpacity),
+      fontSize: fs,
+    };
+    acc(titleX, y - fs / 2);
+    acc(highX + highW, y + fs / 2);
+  }
+
   let legend: Legend | undefined;
   if (cfg.showLegend && legendItems.length > 0) {
     const swatch = Math.max(10, cfg.legendFontSize);
@@ -961,7 +1056,7 @@ export function buildScene(
 
   if (!isFinite(minX)) { minX = 0; minY = 0; maxX = 1; maxY = 1; }
 
-  return { genes, loci, clusters: clusterBoxes, labels, links, scaleBar, legend, bounds: { minX, minY, maxX, maxY } };
+  return { genes, loci, clusters: clusterBoxes, labels, links, scaleBar, legend, linkLegend, bounds: { minX, minY, maxX, maxY } };
 }
 
 /**

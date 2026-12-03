@@ -12,6 +12,7 @@ import {
   geneAaLengths,
   hasPartialSpans,
   linkFragmentAa,
+  METRIC_TITLE,
   metricLowerIsBetter,
   type GeneShapeKind,
 } from "../render/layout";
@@ -49,14 +50,7 @@ const METRIC_LABEL: Record<MetricKey, string> = {
 };
 
 // Capitalised labels for the metric dropdown.
-const METRIC_OPTION_LABEL: Record<MetricKey, string> = {
-  identity: "Identity",
-  similarity: "Similarity",
-  coverage: "Coverage",
-  bitscore: "Bit score",
-  evalue: "E-value",
-  jaccard: "Jaccard",
-};
+const METRIC_OPTION_LABEL = METRIC_TITLE;
 
 /**
  * Slider bounds for the link threshold in the active metric's own units.
@@ -828,9 +822,10 @@ export default function LeftPanel() {
           <CheckField label="Use gene colours" checked={style.colourLinks} disabled={!style.showLinks} onChange={(v) => setStyle({ colourLinks: v })} />
           <CheckField label="Draw straight links" checked={style.straightLinks} disabled={!style.showLinks} onChange={(v) => setStyle({ straightLinks: v })} />
           <CheckField label={`Show ${METRIC_LABEL[activeMetric]} values`} checked={style.showLinkLabels} disabled={!style.showLinks} onChange={(v) => setStyle({ showLinkLabels: v })} />
+          <CheckField label={`Show ${METRIC_LABEL[activeMetric]} key`} checked={style.showLinkLegend} disabled={!style.showLinks || style.colourLinks} onChange={(v) => setStyle({ showLinkLegend: v })} />
           <CheckField label="Use aligned region only" checked={style.anchorLinksToAligned} disabled={!style.showLinks} onChange={(v) => setStyle({ anchorLinksToAligned: v })} />
           <SliderField label="Opacity" value={style.linkOpacity} min={0} max={1} step={0.05} disabled={!style.showLinks} onChange={(v) => setStyle({ linkOpacity: v })} />
-          <p className="muted">“Use aligned region only” narrows local-alignment ribbons to the part of each gene that actually matched.</p>
+          <p className="muted">“Use aligned region only” narrows local-alignment ribbons to the part of each gene that actually matched. The {METRIC_LABEL[activeMetric]} key sits beside the scale bar and needs “Use gene colours” off.</p>
         </Subsection>
       </Section>
 

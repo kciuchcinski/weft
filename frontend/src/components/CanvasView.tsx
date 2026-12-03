@@ -191,7 +191,7 @@ export default function CanvasView() {
       style.anchorLinksToAligned, style.minFragmentAa,
       style.colourLinks, style.showLinkLabels, style.showScaleBar, style.showLegend,
       style.scaleFontSize, style.legendFontSize,
-      style.scaleBarKb, style.scaleBarThickness, style.legendSpacing,
+      style.scaleBarKb, style.scaleBarThickness, style.legendSpacing, style.showLinkLegend,
       // Cluster names participate in layout: their placement sets each label's world
       // anchor, and their drawn extent grows the bounds the SVG viewBox is cut from.
       style.showClusterNames, style.clusterFontSize,

@@ -26,6 +26,12 @@ const HIGHLIGHT_FOCUS = "#dc2626"; // --danger
 const HIGHLIGHT_ORIGIN = "#000000";
 const HIGHLIGHT_FADE = 0.3;
 
+/** `#rrggbb` + alpha → `rgba()`, for canvas gradient stops. */
+function hexAlpha(hex: string, a: number): string {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+}
+
 export function draw(
   ctx: CanvasRenderingContext2D,
   scene: Scene,
@@ -177,6 +183,24 @@ export function draw(
       ctx.fillStyle = "#202124";
       ctx.fillText(e.label, e.textX, e.textY);
     }
+  }
+
+  if (scene.linkLegend) {
+    // World-space, like the colour legend above.
+    const k = scene.linkLegend;
+    const grad = ctx.createLinearGradient(k.barX, 0, k.barX + k.barW, 0);
+    grad.addColorStop(0, hexAlpha(k.colour, k.alphaLo));
+    grad.addColorStop(1, hexAlpha(k.colour, k.alphaHi));
+    ctx.fillStyle = grad;
+    ctx.fillRect(k.barX, k.barY, k.barW, k.barH);
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#202124";
+    ctx.font = `600 ${k.fontSize}px system-ui, sans-serif`;
+    ctx.fillText(k.title, k.titleX, k.y);
+    ctx.font = `${k.fontSize}px system-ui, sans-serif`;
+    ctx.fillText(k.lowLabel, k.lowX, k.y);
+    if (k.highLabel) ctx.fillText(k.highLabel, k.highX, k.y);
   }
 
   ctx.restore();
