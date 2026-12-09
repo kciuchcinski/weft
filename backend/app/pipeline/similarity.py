@@ -212,13 +212,13 @@ def _local_hsps(seq_a: str, seq_b: str, identity_cutoff: float, evalue_cutoff: f
         if m is None:
             break
         identity, similarity, coverage, span = m
-        qb, _ = _aligned_begins(res.get_traceback(), res)
-        qe = res.end_query
-        # Stop at the first region that's too short, below the identity cutoff or
-        # not significant: remaining regions can only score lower, so nothing
-        # better follows.
+        qb, rb = _aligned_begins(res.get_traceback(), res)
+        qe, re_ = res.end_query, res.end_ref
+        # Stop at the first region that's too short (on either protein), below the
+        # identity cutoff or not significant: remaining regions can only score
+        # lower, so nothing better follows.
         if (
-            qe - qb + 1 < _MIN_HSP_AA
+            min(qe - qb, re_ - rb) + 1 < _MIN_HSP_AA
             or identity < identity_cutoff
             or _evalue(res.score, qlen, rlen, search_space) > evalue_cutoff
         ):
@@ -297,14 +297,26 @@ def _run_parasail(genes, gene_cluster, identity_cutoff, evalue_cutoff, mode, pro
             # Skip pairs with no cross-cluster gene combination (all in one cluster).
             if len(rep_clusters[i] | rep_clusters[j]) == 1:
                 continue
+            # Align each pair the same way round whatever the file order: the longer
+            # protein as query, ties broken by sequence. The query decides which of
+            # several equally scoring alignments parasail returns, and local mode
+            # masks only the query between passes, so a domain the query carries
+            # twice is found twice; with the order following the files, both came
+            # out differently for the same input.
+            a, b = reps[i], reps[j]
+            swapped = (len(b), b) > (len(a), a)
+            if swapped:
+                a, b = b, a
             if mode == "global":
-                res = parasail.nw_trace_scan_16(reps[i], reps[j], _GAP_OPEN, _GAP_EXTEND, parasail.blosum62)
-                m = _aln_metrics(res, len(reps[i]), len(reps[j]))
+                res = parasail.nw_trace_scan_16(a, b, _GAP_OPEN, _GAP_EXTEND, parasail.blosum62)
+                m = _aln_metrics(res, len(a), len(b))
                 results = [m] if m and m[0] >= identity_cutoff else []
             else:
-                results = _local_hsps(reps[i], reps[j], identity_cutoff, evalue_cutoff, search_space)
+                results = _local_hsps(a, b, identity_cutoff, evalue_cutoff, search_space)
             if not results:
                 continue
+            if swapped:  # back to (reps[i], reps[j]) order for the spans
+                results = [(ident, sim, cov, (ts, te, qs, qe)) for ident, sim, cov, (qs, qe, ts, te) in results]
             for ua in uids_i:
                 for ub in seq_to_uids[reps[j]]:
                     if gene_cluster[ua] == gene_cluster[ub]:

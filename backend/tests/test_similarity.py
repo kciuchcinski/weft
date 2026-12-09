@@ -136,6 +136,69 @@ class ParasailEngineTests(unittest.TestCase):
         ]
         self.assertEqual(compute_links(clusters, engine="parasail", mode="local"), [])
 
+    def test_local_mode_finds_a_duplicated_domain_twice_in_either_input_order(self) -> None:
+        # A carries a domain twice, B once. Only the query is masked between
+        # passes, so with B as the query the second copy in A was never found.
+        rng = random.Random(23)
+        dom = _random_protein(rng, 100)
+        a = _random_protein(rng, 30) + dom + _random_protein(rng, 20) + dom + _random_protein(rng, 30)
+        b = _random_protein(rng, 50) + dom + _random_protein(rng, 50)
+        for clusters in (
+            [_cluster("c1", "gA", a), _cluster("c2", "gB", b)],
+            [_cluster("c2", "gB", b), _cluster("c1", "gA", a)],
+        ):
+            links = compute_links(clusters, engine="parasail", mode="local")
+            starts_on_a = sorted(l.query_start if l.query == "gA" else l.target_start for l in links)
+            self.assertEqual(len(starts_on_a), 2, f"{clusters[0].name} first")
+            # The copies start at residues 30 and 150 of A's 280 (a hit may reach
+            # a few residues into the random flank).
+            for got, want in zip(starts_on_a, (30 / 280, 150 / 280)):
+                self.assertAlmostEqual(got, want, delta=0.03)
+
+    def test_links_do_not_depend_on_input_order(self) -> None:
+        # Families of related proteins (substitutions and indels) spread over three
+        # files. Which protein of a pair was the query followed file order, and
+        # with it the choice among equally scoring alignments, the query-side
+        # length check and the masking; the same input must give the same links.
+        rng = random.Random(24)
+
+        def evolve(seq: str) -> str:
+            out = []
+            for c in seq:
+                r = rng.random()
+                if r < 0.03:
+                    continue
+                if r < 0.06:
+                    out.append(_random_protein(rng, rng.randint(1, 3)))
+                out.append(rng.choice(_AMINO) if rng.random() < 0.35 else c)
+            return "".join(out)
+
+        families = [_random_protein(rng, rng.randint(60, 250)) for _ in range(12)]
+        clusters = [
+            Cluster(uid=f"c{c}", name=f"c{c}", loci=[Locus(uid=f"l{c}", name=f"l{c}", start=0, end=99999, genes=[
+                Gene(uid=f"g{c}_{f}", label=f"g{c}_{f}", start=0, end=900, strand=1, translation=evolve(fam))
+                for f, fam in enumerate(families)
+            ])])
+            for c in range(3)
+        ]
+
+        def oriented(links):
+            # Each link as seen from its lower gene uid, so query/target order doesn't matter.
+            out = []
+            for l in links:
+                m = l.metrics
+                if l.query < l.target:
+                    out.append((l.query, l.target, l.query_start, l.query_end, l.target_start, l.target_end, m.identity, m.similarity, m.coverage))
+                else:
+                    out.append((l.target, l.query, l.target_start, l.target_end, l.query_start, l.query_end, m.identity, m.similarity, m.coverage))
+            return sorted(out)
+
+        for mode in ("global", "local"):
+            forward = oriented(compute_links(clusters, engine="parasail", mode=mode))
+            backward = oriented(compute_links(clusters[::-1], engine="parasail", mode=mode))
+            self.assertTrue(forward, mode)
+            self.assertEqual(forward, backward, mode)
+
     def test_local_mode_groups_match_global_on_example_inputs(self) -> None:
         # Local mode may add a few partial links but must not chain chance matches
         # into extra merges: grouping should match global mode. No skip guard: the
