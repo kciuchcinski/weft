@@ -41,8 +41,7 @@ export interface SessionView {
   /** Alignment engine used for the next similarity job ("parasail" | "diamond" |
    * "blastn", the last comparing whole records). */
   engine: string;
-  /** Mode for the next job: parasail "global" | "local", or the BLASTn task
-   * ("blastn" | "dc-megablast" | "megablast") when the engine is "blastn". */
+  /** parasail alignment mode for the next job ("global" | "local"). */
   mode: string;
   /** What the next job compares: proteins, or coding DNA (parasail only). */
   alphabet: Alphabet;
@@ -65,19 +64,18 @@ export const SESSION_SCHEMA_VERSION = 1;
 /** Identity cutoff offered for each alphabet. Unrelated DNA already aligns
  * globally at ~50 % identity by chance (four letters), against ~16 % for protein,
  * so the protein default would link every DNA gene pair. */
+/** What a job compares, as the new interface offers it. */
+export type Comparison = "cds-aa" | "cds-nt" | "whole";
+export const comparisonOf = (s: { alphabet: Alphabet; engine: string }): Comparison =>
+  s.engine === "blastn" ? "whole" : s.alphabet === "dna" ? "cds-nt" : "cds-aa";
+
 export const DEFAULT_IDENTITY_CUTOFF: Record<Alphabet, number> = { protein: 0.3, dna: 0.6 };
 
-/** BLASTn tasks for whole-sequence comparison, most to least sensitive. The
- * `mode` field carries the task when the engine is "blastn". */
-export const BLAST_TASKS = ["blastn", "dc-megablast", "megablast"] as const;
-
-/** A `mode` valid for `engine`: parasail takes global/local, BLASTn a task. Keeps
- * a mode left over from another engine (or an older session) from reaching the
- * backend, which rejects e.g. parasail with "megablast". */
-export function modeForEngine(engine: string, mode: string): string {
-  if (engine === "parasail") return mode === "local" ? "local" : "global";
-  if (engine === "blastn") return (BLAST_TASKS as readonly string[]).includes(mode) ? mode : "blastn";
-  return mode;
+/** parasail's mode, global or local. Sessions saved while whole-sequence mode
+ * offered several BLAST tasks can carry one (e.g. "megablast") in `mode`; this
+ * keeps it from reaching the backend, which rejects parasail with "megablast". */
+export function parasailMode(mode: string): string {
+  return mode === "local" ? "local" : "global";
 }
 
 const SESSION_STORAGE_KEY = "weft.session.v1";
@@ -215,7 +213,7 @@ function sessionToState(session: Session) {
     rowNames: session.view.rowNames ?? {},
     style: { ...DEFAULT_STYLE, ...(session.view.style ?? {}) },
     engine: session.view.engine ?? "parasail",
-    mode: modeForEngine(session.view.engine ?? "parasail", session.view.mode ?? "global"),
+    mode: parasailMode(session.view.mode ?? "global"),
     alphabet: session.view.alphabet ?? "protein",
     identityCutoff: session.view.identityCutoff ?? 0.3,
     evalueCutoff: session.view.evalueCutoff ?? 1e-3,
@@ -293,6 +291,9 @@ interface AppState extends SessionView {
   /** Switch what the next job compares. A cutoff still at the old alphabet's
    * default moves to the new one's; a cutoff the user chose is kept. */
   setAlphabet: (alphabet: Alphabet) => void;
+  /** Pick what the next job compares in one undoable step: coding sequences as
+   * amino acids or nucleotides, or whole records (megablast). */
+  setComparison: (kind: Comparison) => void;
   setIdentityCutoff: (v: number) => void;
   setEvalueCutoff: (v: number) => void;
   togglePanel: () => void;
@@ -417,6 +418,8 @@ export const useStore = create<AppState>((set, get) => {
       hiddenClusters: {},
       customGroups: [],
       activeCustomGroup: null,
+      // With its groups gone, custom colouring would paint every gene grey.
+      colourBy: s.colourBy === "custom" ? "group" : s.colourBy,
       // Row names key off cluster uids, which are fresh for each dataset.
       rowNames: {},
       activeMetric: clampMetric(s.activeMetric, data),
@@ -601,7 +604,7 @@ export const useStore = create<AppState>((set, get) => {
     })),
 
   setActiveMetric: hist("metric", (activeMetric) => set({ activeMetric })),
-  setEngine: hist("engine", (engine) => set((s) => ({ engine, mode: modeForEngine(engine, s.mode) }))),
+  setEngine: hist("engine", (engine) => set({ engine })),
   setMode: hist("mode", (mode) => set({ mode })),
   setAlphabet: hist("alphabet", (alphabet) =>
     set((s) => {
@@ -611,6 +614,16 @@ export const useStore = create<AppState>((set, get) => {
       const unsupported = alphabet === "dna" ? s.engine === "diamond" : s.engine === "blastn";
       const engine = unsupported ? "parasail" : s.engine;
       const mode = engine !== s.engine ? "global" : s.mode;
+      const atDefault = Math.abs(s.identityCutoff - DEFAULT_IDENTITY_CUTOFF[s.alphabet]) < 1e-9;
+      const identityCutoff = atDefault ? DEFAULT_IDENTITY_CUTOFF[alphabet] : s.identityCutoff;
+      return { alphabet, engine, mode, identityCutoff };
+    })),
+  setComparison: hist("alphabet", (kind: Comparison) =>
+    set((s) => {
+      const alphabet: Alphabet = kind === "cds-aa" ? "protein" : "dna";
+      const engine =
+        kind === "whole" ? "blastn" : s.engine === "blastn" || (kind === "cds-nt" && s.engine === "diamond") ? "parasail" : s.engine;
+      const mode = kind === "whole" || engine !== s.engine ? "global" : s.mode;
       const atDefault = Math.abs(s.identityCutoff - DEFAULT_IDENTITY_CUTOFF[s.alphabet]) < 1e-9;
       const identityCutoff = atDefault ? DEFAULT_IDENTITY_CUTOFF[alphabet] : s.identityCutoff;
       return { alphabet, engine, mode, identityCutoff };
@@ -683,9 +696,14 @@ export const useStore = create<AppState>((set, get) => {
     set((s) => ({ style: { ...s.style, ...partial } }))),
   resetStyle: hist("resetStyle", () => set({ style: { ...DEFAULT_STYLE } })),
 
-  // Session-level resets are history barriers: they clear the undo/redo stacks.
+  // Clearing the figure is one undo step (so a mis-click on New loses nothing);
+  // loading a session or new data stays a history barrier.
   newSession: () =>
-    set({ data: null, lanes: [], clusterOffsets: {}, circularClusters: {}, clusterRotation: {}, clusterSpaceAbove: {}, hiddenClusters: {}, overrides: {}, customGroups: [], activeCustomGroup: null, rowNames: {}, jobStatus: "idle", jobError: null, selectedGene: null, staged: [], separateRecords: {}, past: [], future: [] }),
+    set((s) => ({
+      data: null, lanes: [], clusterOffsets: {}, circularClusters: {}, clusterRotation: {}, clusterSpaceAbove: {}, hiddenClusters: {}, overrides: {}, customGroups: [], activeCustomGroup: null, rowNames: {}, jobStatus: "idle", jobError: null, selectedGene: null, staged: [], separateRecords: {},
+      past: s.data ? [...s.past, snapshotOf(s)].slice(-HISTORY_LIMIT) : [],
+      future: [],
+    })),
 
   loadSession: (session) => set({ ...sessionToState(session), selectedGene: null, past: [], future: [] }),
 

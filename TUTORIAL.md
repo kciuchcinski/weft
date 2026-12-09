@@ -38,6 +38,10 @@ Click **New** in the top bar to clear the canvas before continuing.
 5. Click **Run alignment on 5 files**. When the job finishes, the figure is drawn with an
    initial row order based on shared gene content and gene order.
 
+The method and cutoffs apply to the next run only: after changing them, re-run to apply
+the changes. A session or the example doesn't keep the input sequences, so to re-run one of
+those, add its files again.
+
 ## 3. Line up the circular plasmids
 
 The four complete plasmids start at different positions, so the same genes sit in different
@@ -95,9 +99,9 @@ figure. **Figure style** sets gene shape, labels, sequence names, the legend and
 
 ## 7. Save and export
 
-- **Save session** (top bar) downloads the whole figure (data, layout, colours and style) as a
-  `.json` file. **Open session** reopens it, on any computer. The current session is also
-  autosaved in your browser.
+- **Export → Session → Session (.json)** downloads the whole figure (data, layout, colours
+  and style) as a `.json` file. **Open session** (top bar) reopens it, on any computer. The
+  current session is also autosaved in your browser.
 - **Export → Figure → SVG** or **PNG** saves the figure. SVG files can be edited in Inkscape,
   Illustrator or Affinity Designer.
 - **Export → Similarity data → Alignment CSV** saves every link with its metrics;
@@ -125,9 +129,8 @@ Compare your result with `examples/OXA-232/Figure1/`.
     proteins. Keep the identity cutoff well above 0.5 (default 0.6), because unrelated DNA
     reaches about 50% identity by chance.
   - *Compare → DNA, Whole sequence*: compares whole records, intergenic DNA included, and
-    draws ribbons between matching stretches of sequence (Easyfig-style). Pick the BLAST task:
-    BLASTn (most sensitive, the default), dc-megablast, or megablast (fastest, close matches
-    only). Blue ribbons cross over and mark inversions. Genes covered by a match are still
+    draws ribbons between matching stretches of sequence (Easyfig-style), found with BLAST's
+    megablast. Blue ribbons cross over and mark inversions. Genes covered by a match are still
     grouped and coloured.
 - **Limits on the public instance.** Up to 100 sequences, 6,000 genes in total and 50 MB of
   uploads per job.

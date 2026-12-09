@@ -1,8 +1,10 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useStore } from "../state/store";
+import { useUi } from "../state/ui";
 import { describeAlignment } from "../render/layout";
-import { exportAlignmentTableCSV, exportPNG, exportSimilarityMatrixCSV, exportSVG } from "../export";
-import { saveFile } from "../download";
+import { chooseSessionFile, exportAs, jobStatusText, MOD, newFigure, saveSession, type ExportKind } from "../actions";
+import { CaretIcon, SidebarIcon } from "./icons";
+import UiSwitch from "./UiSwitch";
 
 // A compact synteny glyph: two aligned rows of gene arrows joined by a link
 // ribbon, echoing what the app produces. Rendered as the brand mark.
@@ -47,18 +49,109 @@ function RedoIcon() {
   );
 }
 
-// Top bar: brand + undo/redo + session (New/Open/Save) + figure/data Export + job status.
-// Save/Open round-trip the editable session (.json); Export writes the figure or
-// similarity data out to other formats — the usual native-file vs export split.
+const EXPORTS: { group: string; items: { kind: ExportKind; label: string; detail: string }[] }[] = [
+  {
+    group: "Figure",
+    items: [
+      { kind: "svg", label: "SVG", detail: "Vector — edit in Illustrator or Inkscape" },
+      { kind: "png", label: "PNG", detail: "Image at 2× resolution" },
+    ],
+  },
+  {
+    group: "Similarity data",
+    items: [
+      { kind: "alignment", label: "Alignment table", detail: "Every link with its scores (CSV)" },
+      { kind: "matrix", label: "Similarity matrix", detail: "Pairwise totals between sequences (CSV)" },
+    ],
+  },
+];
+
+// Export dropdown. A real menu: it closes on outside click, Escape, or a choice,
+// and moves with the arrow keys.
+function ExportMenu({ disabled }: { disabled: boolean }) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (!wrapRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", onDown);
+    wrapRef.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus();
+    return () => document.removeEventListener("pointerdown", onDown);
+  }, [open]);
+
+  const onKey = (e: React.KeyboardEvent) => {
+    if (!open) return;
+    e.stopPropagation();
+    const items = [...(wrapRef.current?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? [])];
+    const i = items.indexOf(document.activeElement as HTMLElement);
+    if (e.key === "Escape") {
+      e.preventDefault();
+      setOpen(false);
+      btnRef.current?.focus();
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const n = items.length;
+      items[(i + (e.key === "ArrowDown" ? 1 : -1) + n) % n]?.focus();
+    }
+  };
+
+  const choose = (run: () => void) => {
+    setOpen(false);
+    run();
+  };
+
+  return (
+    <div className="menu-wrap" ref={wrapRef} onKeyDown={onKey}>
+      <button
+        ref={btnRef}
+        className="btn btn-primary"
+        disabled={disabled}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title={disabled ? "Load data to export" : "Export the figure as an image, or its similarity data as tables"}
+        onClick={() => setOpen((o) => !o)}
+      >
+        Export
+        <span className={"export-caret" + (open ? " open" : "")}><CaretIcon /></span>
+      </button>
+      {open && (
+        <div className="menu" role="menu" aria-label="Export">
+          {EXPORTS.map((g) => (
+            <div key={g.group} role="group" aria-label={g.group}>
+              <p className="menu-group">{g.group}</p>
+              {g.items.map((it) => (
+                <button key={it.kind} role="menuitem" className="menu-item" onClick={() => choose(() => void exportAs(it.kind))}>
+                  <span className="menu-item-text">
+                    <span className="menu-item-label">{it.label}</span>
+                    <span className="menu-item-detail">{it.detail}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Top bar: panel toggle, brand and what's loaded; search; undo/redo; file actions.
 export default function TopBar() {
   const jobStatus = useStore((s) => s.jobStatus);
   const jobError = useStore((s) => s.jobError);
+  const engine = useStore((s) => s.engine);
   const togglePanel = useStore((s) => s.togglePanel);
+  const panelCollapsed = useStore((s) => s.panelCollapsed);
   const data = useStore((s) => s.data);
+  const staged = useStore((s) => s.staged.length);
   const canUndo = useStore((s) => s.past.length > 0);
   const canRedo = useStore((s) => s.future.length > 0);
+  const jobRunning = useUi((s) => s.jobRunning);
   const hasData = !!data;
-  const fileRef = useRef<HTMLInputElement>(null);
 
   // Keyboard: ⌘Z / Ctrl+Z to undo, ⇧⌘Z or Ctrl+Y to redo. Ignore while typing in
   // an input (so the rename editor keeps native text undo).
@@ -89,29 +182,22 @@ export default function TopBar() {
       : engineLabel
     : null;
 
-  const onNew = () => useStore.getState().newSession();
-
-  const onSave = () => {
-    const session = useStore.getState().getSession();
-    const blob = new Blob([JSON.stringify(session, null, 2) + "\n"], { type: "application/json" });
-    void saveFile(blob, "weft-session.json");
-  };
-
-  const onLoadFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      useStore.getState().loadSession(JSON.parse(await file.text()));
-    } catch (err) {
-      console.error(err);
-    }
-    e.target.value = "";
-  };
+  // The pill only speaks up when there's something to say: work in progress, or a
+  // failure (which it links to the Data tab, where the details are).
+  const failed = !jobRunning && jobStatus === "failed";
 
   return (
     <header className="topbar">
       <div className="topbar-left">
-        <button className="icon-btn" title="Toggle control panel" onClick={togglePanel}>☰</button>
+        <button
+          className={"icon-btn" + (panelCollapsed ? "" : " is-on")}
+          title={`${panelCollapsed ? "Show" : "Hide"} control panel (${MOD}\\)`}
+          aria-label="Toggle control panel"
+          aria-pressed={!panelCollapsed}
+          onClick={togglePanel}
+        >
+          <SidebarIcon />
+        </button>
         <span className="brand">
           <BrandMark />
           Weft
@@ -128,38 +214,51 @@ export default function TopBar() {
             )}
           </span>
         )}
+        {jobRunning && (
+          <span className="job-status" data-status="running" role="status">
+            <span className="status-dot" />
+            {jobStatusText(jobStatus, engine)}
+          </span>
+        )}
+        {failed && (
+          <button
+            className="job-status"
+            data-status="failed"
+            title={jobError ?? undefined}
+            onClick={() => {
+              if (useStore.getState().panelCollapsed) togglePanel();
+              useUi.getState().setPanelTab("data");
+            }}
+          >
+            <span className="status-dot" />
+            Alignment failed
+          </button>
+        )}
       </div>
+
       <div className="topbar-actions">
+        <UiSwitch />
         <span className="history-btns">
-          <button className="btn btn-icon" onClick={() => useStore.getState().undo()} disabled={!canUndo} title="Undo (⌘Z)" aria-label="Undo"><UndoIcon /></button>
-          <button className="btn btn-icon" onClick={() => useStore.getState().redo()} disabled={!canRedo} title="Redo (⇧⌘Z)" aria-label="Redo"><RedoIcon /></button>
+          <button className="btn btn-icon btn-ghost" onClick={() => useStore.getState().undo()} disabled={!canUndo} title={`Undo (${MOD}Z)`} aria-label="Undo"><UndoIcon /></button>
+          <button className="btn btn-icon btn-ghost" onClick={() => useStore.getState().redo()} disabled={!canRedo} title={`Redo (${MOD}⇧Z)`} aria-label="Redo"><RedoIcon /></button>
         </span>
-        <button className="btn" onClick={onNew} title="Clear the canvas and start over">New</button>
-        <button className="btn" onClick={() => fileRef.current?.click()} title="Open a saved Weft session (.json)">Open session</button>
-        <button className="btn" onClick={onSave} disabled={!hasData} title="Save the editable session (.json) to reopen later">Save session</button>
-        <details className="topbar-export">
-          <summary className={"btn btn-primary" + (!hasData ? " is-disabled" : "")} onClick={(e) => { if (!hasData) e.preventDefault(); }} title="Export the figure (SVG/PNG) or similarity data (CSV)">
-            Export
-            <svg className="export-caret" viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="m3 4.5 3 3 3-3" />
-            </svg>
-          </summary>
-          {hasData && (
-            <div className="topbar-export-menu">
-              <p>Figure</p>
-              <button onClick={() => exportSVG(useStore.getState())}>SVG</button>
-              <button onClick={() => exportPNG(useStore.getState())}>PNG</button>
-              <p>Similarity data</p>
-              <button onClick={() => exportAlignmentTableCSV(useStore.getState())}>Alignment CSV</button>
-              <button onClick={() => exportSimilarityMatrixCSV(useStore.getState())}>Matrix CSV</button>
-            </div>
-          )}
-        </details>
-        <span className="job-status" data-status={jobStatus} title={jobError ?? undefined}>
-          <span className="status-dot" />
-          {jobStatus}
-        </span>
-        <input ref={fileRef} type="file" accept=".json" hidden onChange={onLoadFile} />
+        <button className="btn btn-ghost" onClick={newFigure} disabled={!hasData && !staged} title="Clear the canvas and start over (can be undone)">New</button>
+        <button
+          className="btn btn-ghost"
+          onClick={chooseSessionFile}
+          title={`Open a session file (.json) saved from Weft, with its figure, layout and styling, to keep editing (${MOD}O)`}
+        >
+          Open session…
+        </button>
+        <button
+          className="btn"
+          onClick={() => void saveSession()}
+          disabled={!hasData}
+          title={`Save the figure with its layout and styling as a session file (.json), to reopen in Weft later (${MOD}S). Edits are also kept in this browser between visits.`}
+        >
+          Save session
+        </button>
+        <ExportMenu disabled={!hasData} />
       </div>
     </header>
   );

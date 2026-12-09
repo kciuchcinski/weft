@@ -80,13 +80,11 @@ chain unrelated genes into one similarity group.
 nucleotide sequence, intergenic DNA included, against every record in the other clusters,
 in the style of Easyfig. Ribbons join the matching stretches of sequence rather than genes.
 
-- **Search:** BLAST+ `blastn`, both strands, E-value cutoff 10⁻³ by default. Records of the
-  same cluster are not compared with each other. Three tasks are offered, from most to least
-  sensitive:
-  - **BLASTn** (`-task blastn`, word size 11, the default): finds divergent shared regions.
-  - **dc-megablast** (discontiguous megablast): tuned for cross-species matches.
-  - **megablast** (word size 28, BLAST's own default): fastest, and keeps only close matches.
-    Use it to match figures made with BLAST's default settings.
+- **Search:** BLAST+ `blastn -task megablast` (word size 28, BLAST's own default), both
+  strands, E-value cutoff 10⁻³ by default. Records of the same cluster are not compared with
+  each other. megablast reports the conserved core of each shared region with sharp edges;
+  the more sensitive tasks (blastn, dc-megablast) stretch the same regions out into divergent
+  flanking DNA. Stretches below roughly 75–80 % identity are mostly missed.
 - **Filters:** regions below the identity cutoff (default 0.6) or shorter than 50 bp are
   dropped, and at most 20,000 regions are kept (the highest bitscores).
 - **Metrics per region:** identity, bitscore and E-value. The display filter can also hide

@@ -64,17 +64,17 @@ function exportView(scene: Scene, cfg: LayoutConfig, eligible: Set<string> | nul
   };
 }
 
-export function exportSVG(s: FigureState): void {
-  if (!s.data) return;
+export async function exportSVG(s: FigureState): Promise<boolean> {
+  if (!s.data) return false;
   const { cfg, scene } = sceneFrom(s);
   const eligible = geneLabelEligible(s.style.geneLabelScope, s.customGroups, scene.genes);
   const view = exportView(scene, cfg, eligible);
-  void saveFile(new Blob([sceneToSVG(scene, cfg, view, eligible)], { type: "image/svg+xml" }), "weft.svg");
+  return saveFile(new Blob([sceneToSVG(scene, cfg, view, eligible)], { type: "image/svg+xml" }), "weft.svg");
 }
 
 /** `scale` is output pixels per world px. */
-export function exportPNG(s: FigureState, scale = 2): void {
-  if (!s.data) return;
+export async function exportPNG(s: FigureState, scale = 2): Promise<boolean> {
+  if (!s.data) return false;
   const { cfg, scene } = sceneFrom(s);
   const eligible = geneLabelEligible(s.style.geneLabelScope, s.customGroups, scene.genes);
   const view = { ...exportView(scene, cfg, eligible), dpr: scale / EXPORT_ZOOM };
@@ -82,9 +82,10 @@ export function exportPNG(s: FigureState, scale = 2): void {
   canvas.width = Math.max(1, Math.round(view.cssW * view.dpr));
   canvas.height = Math.max(1, Math.round(view.cssH * view.dpr));
   const ctx = canvas.getContext("2d");
-  if (!ctx) return;
+  if (!ctx) return false;
   draw(ctx, scene, view, cfg, eligible);
-  canvas.toBlob((blob) => { if (blob) void saveFile(blob, "weft.png"); });
+  const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res));
+  return blob ? saveFile(blob, "weft.png") : false;
 }
 
 /** Record (locus) uid → its name and owning cluster, for visible clusters only. */
@@ -99,8 +100,8 @@ function visibleLoci(s: FigureState): Map<string, { name: string; cluster: strin
 
 const csvField = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
 
-export function exportAlignmentTableCSV(s: FigureState): void {
-  if (!s.data) return;
+export async function exportAlignmentTableCSV(s: FigureState): Promise<boolean> {
+  if (!s.data) return false;
   if (isWholeSequence(s.data)) {
     // One row per shared region, in 1-based inclusive coordinates like BLAST's own.
     const loci = visibleLoci(s);
@@ -122,8 +123,7 @@ export function exportAlignmentTableCSV(s: FigureState): void {
         r.metrics.evalue ?? "",
       ].join(","));
     }
-    void saveFile(new Blob([rows.join("\n")], { type: "text/csv" }), "weft-alignment-table.csv");
-    return;
+    return saveFile(new Blob([rows.join("\n")], { type: "text/csv" }), "weft-alignment-table.csv");
   }
   const hidden = hiddenGeneUids(s.data, s.hiddenClusters);
   const rows = [
@@ -140,7 +140,7 @@ export function exportAlignmentTableCSV(s: FigureState): void {
       ].join(",")
     ),
   ];
-  void saveFile(new Blob([rows.join("\n")], { type: "text/csv" }), "weft-alignment-table.csv");
+  return saveFile(new Blob([rows.join("\n")], { type: "text/csv" }), "weft-alignment-table.csv");
 }
 
 /** Whole-sequence matrix: bp of the row sequence covered by regions shared with
@@ -182,11 +182,10 @@ function regionMatrixCSV(s: FigureState): string {
   return lines.join("\n");
 }
 
-export function exportSimilarityMatrixCSV(s: FigureState): void {
-  if (!s.data) return;
+export async function exportSimilarityMatrixCSV(s: FigureState): Promise<boolean> {
+  if (!s.data) return false;
   if (isWholeSequence(s.data)) {
-    void saveFile(new Blob([regionMatrixCSV(s)], { type: "text/csv" }), "weft-similarity-matrix.csv");
-    return;
+    return saveFile(new Blob([regionMatrixCSV(s)], { type: "text/csv" }), "weft-similarity-matrix.csv");
   }
   // Hidden clusters are left out, so links touching them fall to the guard below.
   const clusters = s.data.clusters.filter((c) => !s.hiddenClusters[c.uid]);
@@ -211,5 +210,5 @@ export function exportSimilarityMatrixCSV(s: FigureState): void {
   for (const row of names) {
     lines.push([row, ...names.map((col) => String(matrix.get(`${row}\t${col}`) ?? 0))].join(","));
   }
-  void saveFile(new Blob([lines.join("\n")], { type: "text/csv" }), "weft-similarity-matrix.csv");
+  return saveFile(new Blob([lines.join("\n")], { type: "text/csv" }), "weft-similarity-matrix.csv");
 }

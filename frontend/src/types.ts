@@ -87,8 +87,11 @@ export type Alphabet = "protein" | "dna";
  * describeAlignment then infers engine/mode from the links. */
 export interface AlignmentInfo {
   engine: string; // "parasail" | "diamond" | "blastn" (whole sequence)
-  mode?: string | null; // "global" | "local" (parasail only)
+  mode?: string | null; // parasail: "global" | "local"; blastn: the BLAST task
   alphabet?: Alphabet;
+  /** Cutoffs the job ran with; absent in older sessions, and the E-value for parasail. */
+  identity_cutoff?: number | null;
+  evalue_cutoff?: number | null;
 }
 
 export interface FigureData {

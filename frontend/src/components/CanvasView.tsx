@@ -7,6 +7,8 @@ import { makeConfig } from "../render/style";
 import { draw, type Highlight } from "../render/draw";
 import { ribbonPath } from "../render/geometry";
 import CanvasWelcome from "./CanvasWelcome";
+import { useUi } from "../state/ui";
+import { jobStatusText, VIEW_EVENT, type ViewCommand } from "../actions";
 import GeneInspector from "./GeneInspector";
 import type { Gene, Link, LinkMetrics, MetricKey, RegionLink } from "../types";
 
@@ -256,6 +258,11 @@ export default function CanvasView() {
   }, [highlightedLink, selectedGene, data]);
   const highlightRef = useRef(highlight);
   highlightRef.current = highlight;
+  const selectedRef = useRef(selectedGene);
+  selectedRef.current = selectedGene;
+  const jobRunning = useUi((s) => s.jobRunning);
+  const jobStatus = useStore((s) => s.jobStatus);
+  const engine = useStore((s) => s.engine);
 
   const zoom = useRef(1);
   const pan = useRef({ x: 0, y: 0 });
@@ -356,7 +363,7 @@ export default function CanvasView() {
       syncCtls();
       return;
     }
-    draw(ctx, sceneRef.current, { dpr, cssW, cssH, zoom: zoom.current, panX: pan.current.x, panY: pan.current.y }, cfgRef.current, geneLabelEligibleRef.current, highlightRef.current);
+    draw(ctx, sceneRef.current, { dpr, cssW, cssH, zoom: zoom.current, panX: pan.current.x, panY: pan.current.y }, cfgRef.current, geneLabelEligibleRef.current, highlightRef.current, selectedRef.current);
     syncCtls();
   };
 
@@ -434,12 +441,12 @@ export default function CanvasView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scene]);
 
-  // Redraw (no refit) when draw-only style changes, the CDS-label scope changes, or
-  // the inspector spotlights a different link.
+  // Redraw (no refit) when draw-only style changes, the CDS-label scope changes,
+  // the inspector spotlights a different link, or another gene is inspected.
   useEffect(() => {
     render();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cfg, geneLabelEligible, highlight]);
+  }, [cfg, geneLabelEligible, highlight, selectedGene]);
 
   // Keep the canvas sized to its container.
   useEffect(() => {
@@ -692,11 +699,12 @@ export default function CanvasView() {
       setHoverLink(null);
     };
 
-    // Left-click never *opens* the inspector — that's right-click (see
-    // onContextMenu), so a double-click meant to align matching genes doesn't flash the
-    // panel open on its leading click. Bare-canvas click still dismisses an open
-    // inspector (click-away to close). In "custom" colour mode with an active
-    // group, click stays the gene-assignment gesture the tooltip advertises.
+    // Clicking a gene opens the inspector. The open waits out the double-click
+    // window, so a double-click (align matching genes) doesn't also flash the panel
+    // open. Bare-canvas click dismisses an open inspector (click-away to close). In
+    // "custom" colour mode with an active group, click stays the gene-assignment
+    // gesture the tooltip advertises; right-click inspects in every mode.
+    let selectTimer = 0;
     const onClick = (e: MouseEvent) => {
       // The click that ends a pan gesture is not a selection.
       if (panDrag.current.moved) {
@@ -714,9 +722,13 @@ export default function CanvasView() {
         if (uid) st.toggleGeneInCustomGroup(uid);
         return;
       }
-      // Only a click on empty canvas closes an open inspector; a click on a gene
-      // leaves it as-is.
-      if (!uid) st.selectGene(null);
+      window.clearTimeout(selectTimer);
+      if (!uid) {
+        st.selectGene(null);
+        return;
+      }
+      if (e.detail > 1) return; // second click of a double-click
+      selectTimer = window.setTimeout(() => useStore.getState().selectGene(uid), 240);
     };
 
     // Right-click always inspects, in every colour mode — the one gesture that
@@ -735,6 +747,7 @@ export default function CanvasView() {
     // Double-clicking a gene aligns every cluster's match for that gene to the
     // clicked gene's world X. Hit-test uses the same world-coord transform as hover.
     const onDblClick = (e: MouseEvent) => {
+      window.clearTimeout(selectTimer);
       const s = sceneRef.current;
       if (!s) return;
       const rect = canvas.getBoundingClientRect();
@@ -781,6 +794,7 @@ export default function CanvasView() {
       canvas.removeEventListener("click", onClick);
       canvas.removeEventListener("contextmenu", onContextMenu);
       canvas.removeEventListener("dblclick", onDblClick);
+      window.clearTimeout(selectTimer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [geneById]);
@@ -790,6 +804,18 @@ export default function CanvasView() {
     if (!wrap) return;
     zoomAt(factor, wrap.clientWidth / 2, wrap.clientHeight / 2);
   };
+
+  // Fit/zoom requests from outside the canvas (command palette, menus).
+  useEffect(() => {
+    const onView = (e: Event) => {
+      const cmd = (e as CustomEvent<ViewCommand>).detail;
+      if (cmd === "fit") fit();
+      else zoomBy(cmd === "zoomIn" ? 1.2 : 1 / 1.2);
+    };
+    window.addEventListener(VIEW_EVENT, onView);
+    return () => window.removeEventListener(VIEW_EVENT, onView);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Keyboard navigation: arrows pan, +/− zoom, 0 refits, Escape closes the
   // inspector. Arrows follow scroll convention (↓ moves the view down, so the
@@ -950,7 +976,7 @@ export default function CanvasView() {
               <span className="tt-key">{k}</span> {v}
             </div>
           ))}
-          <div className="tt-row tt-hint">Right-click for full details</div>
+          <div className="tt-row tt-hint">Click for details · double-click to align matches</div>
           {colourBy === "custom" && (
             <div className="tt-row tt-hint">
               {activeGroupLabel
@@ -1012,36 +1038,20 @@ export default function CanvasView() {
       })()}
       {data && <GeneInspector />}
 
+      {data && jobRunning && (
+        <div className="job-chip" role="status">
+          <svg className="spinner" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+            <circle className="spinner-track" cx="12" cy="12" r="9" strokeWidth="3" fill="none" />
+            <circle className="spinner-head" cx="12" cy="12" r="9" strokeWidth="3" fill="none" />
+          </svg>
+          {jobStatusText(jobStatus, engine)}
+        </div>
+      )}
+
       {data && (
         <div className="canvas-controls">
-          {/* Opens on hover (and on keyboard focus), so the controls are one
-              pointer-rest away rather than needing a click to discover. */}
-          <div className="canvas-help">
-            <button className="icon-btn" aria-label="Controls and shortcuts">ⓘ</button>
-            <div className="canvas-help-menu" role="tooltip">
-              <p>Moving around</p>
-              <dl>
-                <dt>Drag</dt><dd>Move the figure</dd>
-                <dt>Scroll</dt><dd>Move up / down / sideways</dd>
-                <dt>⌘ + scroll</dt><dd>Zoom at the pointer</dd>
-                <dt>Arrows</dt><dd>Move — hold ⇧ for bigger steps</dd>
-                <dt>+ / −</dt><dd>Zoom in / out</dd>
-                <dt>0</dt><dd>Fit the whole figure</dd>
-              </dl>
-              <p>Genes</p>
-              <dl>
-                <dt>Hover</dt><dd>Quick annotation summary</dd>
-                <dt>Right-click</dt><dd>Full protein details</dd>
-                <dt>Double-click</dt><dd>Align matching genes across rows</dd>
-              </dl>
-              <p>Sequences</p>
-              <dl>
-                <dt>Drag ⠿</dt><dd>Slide along its row, or move to another</dd>
-                <dt>Double-click name</dt><dd>Rename it</dd>
-                <dt>⌘Z</dt><dd>Undo</dd>
-              </dl>
-            </div>
-          </div>
+          <button className="icon-btn" title="Keyboard shortcuts and mouse controls (?)" aria-label="Keyboard shortcuts and mouse controls" onClick={() => useUi.getState().setShortcutsOpen(true)}>?</button>
+          <span className="canvas-controls-sep" aria-hidden="true" />
           <button className="icon-btn" title="Zoom out (−)" onClick={() => zoomBy(1 / 1.2)}>−</button>
           <button className="icon-btn" title="Fit to view (0)" onClick={fit}>⤢</button>
           <button className="icon-btn" title="Zoom in (+)" onClick={() => zoomBy(1.2)}>+</button>

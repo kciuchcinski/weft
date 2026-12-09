@@ -33,6 +33,8 @@ export function draw(
   cfg: LayoutConfig,
   geneLabelEligible: Set<string> | null = null,
   highlight: Highlight | null = null,
+  /** Gene open in the inspector: outlined so it's clear which one is shown. */
+  selected: string | null = null,
 ): void {
   ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
   ctx.clearRect(0, 0, view.cssW, view.cssH);
@@ -102,16 +104,18 @@ export function draw(
   // the inspected gene. Stroke widths are screen px (÷ zoom) so the outline stays
   // visible even when the figure is zoomed far out; refilling after stroking keeps
   // only the outer half of each stroke, i.e. a 2px ring.
-  if (highlight) {
+  // The inspected gene gets the same ring as a spotlit link's origin.
+  const ringed = (uid: string) => (highlight ? uid === highlight.focus || uid === highlight.origin : uid === selected);
+  if (highlight || selected) {
     ctx.save();
     ctx.lineJoin = "round";
     for (const g of scene.genes) {
-      if (g.uid !== highlight.focus && g.uid !== highlight.origin) continue;
+      if (!ringed(g.uid)) continue;
       tracePath(g);
       ctx.strokeStyle = cfg.background;
       ctx.lineWidth = 7 / view.zoom;
       ctx.stroke();
-      ctx.strokeStyle = g.uid === highlight.focus ? HIGHLIGHT_FOCUS : HIGHLIGHT_ORIGIN;
+      ctx.strokeStyle = highlight && g.uid === highlight.focus ? HIGHLIGHT_FOCUS : HIGHLIGHT_ORIGIN;
       ctx.lineWidth = 4 / view.zoom;
       ctx.stroke();
       ctx.fillStyle = g.colour;

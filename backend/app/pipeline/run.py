@@ -11,7 +11,7 @@ from app.pipeline.errors import InputError, InputTooLarge
 from app.pipeline.grouping import build_groups
 from app.pipeline.ordering import order_clusters
 from app.pipeline.parse import parse_files
-from app.pipeline.regions import DEFAULT_BLAST_TASK, compute_regions, gene_links_from_regions
+from app.pipeline.regions import BLAST_TASK, compute_regions, gene_links_from_regions
 from app.pipeline.similarity import compute_links
 
 Progress = Optional[Callable[[float, str], None]]
@@ -104,11 +104,10 @@ def run_pipeline(
 
     regions = []
     if whole:
-        # `mode` names the BLASTn task here. Requests made before tasks existed
-        # send parasail's default ("global"), which means plain blastn.
-        mode = DEFAULT_BLAST_TASK if mode in ("", "global") else mode
+        # The task is fixed; record it so the figure says how it was made.
+        mode = BLAST_TASK
         regions = compute_regions(
-            clusters, identity_cutoff=identity_cutoff, evalue_cutoff=evalue_cutoff, progress=progress, task=mode
+            clusters, identity_cutoff=identity_cutoff, evalue_cutoff=evalue_cutoff, progress=progress
         )
         report(0.70, f"Mapping {len(regions)} matching regions onto genes")
         links = gene_links_from_regions(clusters, regions)
@@ -141,6 +140,10 @@ def run_pipeline(
         regions=regions,
         groups=groups,
         alignment=AlignmentInfo(
-            engine=engine, mode=mode if engine in ("parasail", "blastn") else None, alphabet=alphabet
+            engine=engine,
+            mode=mode if engine in ("parasail", "blastn") else None,
+            alphabet=alphabet,
+            identity_cutoff=identity_cutoff,
+            evalue_cutoff=evalue_cutoff if engine in ("diamond", "blastn") else None,
         ),
     )

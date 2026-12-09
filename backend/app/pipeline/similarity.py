@@ -223,6 +223,20 @@ def _align(fn16, fn32, seq_a: str, seq_b: str, sc: _Scoring):
     return res
 
 
+def _aligned_begins(tb, res) -> tuple[int, int]:
+    """0-based first aligned position on the query and on the reference.
+
+    Counted back from the alignment ends over the traceback's residues, not
+    taken from parasail's cigar: in a local alignment that starts at the first
+    residue of one sequence but not the other, the cigar (parasail 2.6.2, still
+    so upstream, see jeffdaily/parasail#97) opens with a gap op covering the
+    other sequence's whole unaligned prefix and reports both begins as 0.
+    """
+    q_used = len(tb.query) - tb.query.count("-")
+    r_used = len(tb.ref) - tb.ref.count("-")
+    return res.end_query - q_used + 1, res.end_ref - r_used + 1
+
+
 def _aln_metrics(res, qlen: int, rlen: int, has_similarity: bool = True):
     """Identity/similarity/coverage + aligned span (fractions, N→C) for one alignment.
 
@@ -239,8 +253,7 @@ def _aln_metrics(res, qlen: int, rlen: int, has_similarity: bool = True):
         return None
     identical = comp.count("|")
     positive = identical + comp.count(":")
-    cig = res.get_cigar()
-    qb, rb = cig.beg_query, cig.beg_ref
+    qb, rb = _aligned_begins(tb, res)
     qe, re_ = res.end_query, res.end_ref  # 0-based inclusive
     qspan, rspan = qe - qb + 1, re_ - rb + 1
     identity = identical / aln_len
@@ -276,8 +289,8 @@ def _local_hsps(seq_a: str, seq_b: str, identity_cutoff: float, evalue_cutoff: f
         if m is None:
             break
         identity, similarity, coverage, span = m
-        cig = res.get_cigar()
-        qb, qe = cig.beg_query, res.end_query
+        qb, _ = _aligned_begins(res.get_traceback(), res)
+        qe = res.end_query
         # Stop at the first region that's too short, below the identity cutoff or
         # not significant: remaining regions can only score lower, so nothing
         # better follows.

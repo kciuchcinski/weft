@@ -1,4 +1,4 @@
-"""Whole-sequence comparison: BLASTn between whole records, EasyFig-style.
+"""Whole-sequence comparison: megablast between whole records, EasyFig-style.
 
 Gene-based modes link one gene to another. This one aligns each record's entire
 nucleotide sequence, intergenic DNA included, against every record in the other
@@ -39,12 +39,12 @@ MAX_REGIONS = 20_000
 # similar gene pair, so a hit that just clips the end of a gene doesn't link it.
 MIN_GENE_OVERLAP_BP = 50
 
-# BLASTn tasks offered for whole-sequence comparison, most to least sensitive:
-# blastn (word size 11) finds divergent matches; dc-megablast (discontiguous
-# words) sits between; megablast (word size 28) is fastest and keeps only close
-# matches, which is what figures made with BLAST's own default show.
-BLAST_TASKS = ("blastn", "dc-megablast", "megablast")
-DEFAULT_BLAST_TASK = "blastn"
+# megablast (word size 28, BLAST's own default task). The more sensitive tasks
+# (blastn, dc-megablast) extend each match further into the divergent DNA around
+# it, so a shared region comes back longer and lower in identity, with vaguer
+# edges. megablast stays closer to the conserved core: on a reference Easyfig
+# figure it matched all 15 drawn regions to within ~4 bp, blastn 14 to ~33 bp.
+BLAST_TASK = "megablast"
 
 _OUTFMT = "6 qseqid sseqid pident length qstart qend sstart send evalue bitscore"
 
@@ -95,12 +95,8 @@ def compute_regions(
     identity_cutoff: float = 0.6,
     evalue_cutoff: float = 1e-3,
     progress: Progress = None,
-    task: str = DEFAULT_BLAST_TASK,
 ) -> list[RegionLink]:
-    """Shared regions between records of different clusters, via BLASTn run with
-    `task` (one of BLAST_TASKS)."""
-    if task not in BLAST_TASKS:
-        raise InputError(f"Unknown BLASTn task '{task}'. Choose one of: {', '.join(BLAST_TASKS)}.")
+    """Shared regions between records of different clusters, via megablast."""
     records = _records(clusters)
     if len({r.cluster for r in records}) < 2:
         raise InputError(
@@ -128,14 +124,14 @@ def compute_regions(
         _run(
             [
                 "blastn",
-                "-task", task,
+                "-task", BLAST_TASK,
                 "-query", str(fasta), "-db", str(db), "-out", str(out),
                 "-outfmt", _OUTFMT,
                 "-evalue", str(evalue_cutoff),
                 "-max_target_seqs", str(max(len(records), 1)),
                 "-num_threads", str(max(1, min(4, os.cpu_count() or 1))),
             ],
-            tmp / "blastn.log", progress, 0.40, f"Comparing {len(records)} sequences (BLASTn, {task})",
+            tmp / "blastn.log", progress, 0.40, f"Comparing {len(records)} sequences (megablast)",
         )
 
         with out.open() as fh:

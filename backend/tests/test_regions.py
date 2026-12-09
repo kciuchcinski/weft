@@ -8,7 +8,6 @@ from app.core.models import Cluster, Gene, Locus, RegionLink, LinkMetrics
 from app.pipeline.errors import InputError, InputTooLarge
 from app.pipeline.parse import parse_files
 from app.pipeline.regions import (
-    BLAST_TASKS,
     blastn_available,
     compute_regions,
     gene_links_from_regions,
@@ -185,49 +184,29 @@ class BlastnRegionTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "job cancelled"):
             compute_regions(clusters, progress=cancel)
 
-    def test_every_task_finds_a_shared_region(self) -> None:
+    def test_finds_a_shared_region(self) -> None:
         shared = _random_dna(1500, self.rng)
         a = _random_dna(500, self.rng) + shared + _random_dna(500, self.rng)
         b = _random_dna(300, self.rng) + _mutate(shared, 0.05, self.rng) + _random_dna(700, self.rng)
-        for task in BLAST_TASKS:
-            with self.subTest(task=task):
-                regions = compute_regions([_cluster("a", a), _cluster("b", b)], identity_cutoff=0.6, task=task)
-                best = max(regions, key=lambda r: r.query_end - r.query_start)
-                self.assertAlmostEqual(best.query_start, 500, delta=40)
-                self.assertAlmostEqual(best.target_start, 300, delta=40)
-
-    def test_blastn_task_is_more_sensitive_than_megablast(self) -> None:
-        # ~25 % divergence: within reach of blastn's 11-mer seeds, but megablast's
-        # 28-mer seeds rarely hit.
-        a = _random_dna(3000, self.rng)
-        b = _mutate(a, 0.25, self.rng)
-        clusters = [_cluster("a", a), _cluster("b", b)]
-        covered = lambda rs: sum(r.query_end - r.query_start for r in rs)
-        self.assertGreater(covered(compute_regions(clusters, task="blastn")),
-                           covered(compute_regions(clusters, task="megablast")))
-
-    def test_unknown_task_is_rejected(self) -> None:
-        clusters = [_cluster("a", _random_dna(500, self.rng)), _cluster("b", _random_dna(500, self.rng))]
-        with self.assertRaisesRegex(InputError, "Unknown BLASTn task"):
-            compute_regions(clusters, task="tblastx")
+        regions = compute_regions([_cluster("a", a), _cluster("b", b)], identity_cutoff=0.6)
+        best = max(regions, key=lambda r: r.query_end - r.query_start)
+        self.assertAlmostEqual(best.query_start, 500, delta=40)
+        self.assertAlmostEqual(best.query_end, 2000, delta=40)
+        self.assertAlmostEqual(best.target_start, 300, delta=40)
 
     def test_needs_sequence_in_two_clusters(self) -> None:
         with self.assertRaises(InputError):
             compute_regions([_cluster("a", _random_dna(500, self.rng)), _cluster("b", length=500)])
-
-    def test_pipeline_records_the_task(self) -> None:
-        paths = [str(p) for p in sorted(_EXAMPLE_INPUTS.glob("*.gbk"))]
-        fd = run_pipeline(paths, engine="blastn", mode="megablast", alphabet="dna", identity_cutoff=0.6)
-        self.assertEqual(fd.alignment.mode, "megablast")
-        self.assertTrue(fd.regions)
 
     def test_pipeline_on_example_inputs(self) -> None:
         paths = [str(p) for p in sorted(_EXAMPLE_INPUTS.glob("*.gbk"))]
         self.assertTrue(paths, f"no example inputs in {_EXAMPLE_INPUTS}")
         fd = run_pipeline(paths, engine="blastn", alphabet="dna", identity_cutoff=0.6)
         self.assertEqual(fd.alignment.engine, "blastn")
-        # No task given: parasail's default mode ("global") means plain blastn.
-        self.assertEqual(fd.alignment.mode, "blastn")
+        # The task is fixed and recorded, whatever mode the request carried.
+        self.assertEqual(fd.alignment.mode, "megablast")
+        self.assertEqual(fd.alignment.identity_cutoff, 0.6)
+        self.assertEqual(fd.alignment.evalue_cutoff, 1e-3)
         self.assertTrue(fd.regions)
         self.assertTrue(fd.links)
         self.assertGreater(len(fd.groups), 1)

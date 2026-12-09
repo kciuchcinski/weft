@@ -100,9 +100,15 @@ class AlignmentInfo(BaseModel):
     it existed still load; the client then infers engine/mode from the links."""
 
     engine: str  # parasail | diamond | blastn (whole sequence)
-    # parasail: global | local. blastn: the BLASTn task (blastn | dc-megablast | megablast).
+    # parasail: global | local. blastn: the BLAST task used (megablast; sessions
+    # made before that was fixed may say blastn, dc-megablast or nothing).
     mode: Optional[str] = None
     alphabet: Alphabet = "protein"
+    # Cutoffs the job ran with, so the client can tell when its settings no longer
+    # match the figure. None in sessions saved before they were recorded, and the
+    # E-value for parasail, which doesn't use one.
+    identity_cutoff: Optional[float] = None
+    evalue_cutoff: Optional[float] = None
 
 
 class FigureData(BaseModel):
@@ -121,9 +127,7 @@ class JobRequest(BaseModel):
     # parasail | diamond | blastn. diamond and blastn need their binary on PATH;
     # blastn compares whole records (DNA only) rather than genes.
     engine: str = "parasail"
-    # parasail: global | local. blastn: the BLASTn task (blastn | dc-megablast |
-    # megablast); "global" there means blastn. Ignored by diamond.
-    mode: str = "global"
+    mode: str = "global"  # global | local — only consumed by the parasail engine
     alphabet: Alphabet = "protein"  # protein | dna — dna needs the parasail engine
     scope: str = "all-vs-all"  # all-vs-all | adjacent
     identity_cutoff: float = 0.3

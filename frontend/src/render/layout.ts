@@ -529,6 +529,55 @@ export function describeAlignment(data: FigureData | null): { engine: string | n
   return { engine: null, mode: null, alphabet };
 }
 
+/** Settings for an alignment job, as the left panel holds them for the next run. */
+export interface JobSettings {
+  engine: string;
+  mode: string;
+  alphabet: Alphabet;
+  identityCutoff: number;
+  evalueCutoff: number;
+}
+
+/** The job settings that produced the loaded figure, as far as it records them.
+ * Figures without alignment info are inferred from their links (see
+ * describeAlignment); cutoffs are unknown for figures saved before they were
+ * recorded. Null when nothing can be told. */
+function figureSettings(data: FigureData | null): Partial<JobSettings> | null {
+  if (!data) return null;
+  const alphabet = alignmentAlphabet(data);
+  const info = data.alignment;
+  if (info) {
+    return {
+      engine: info.engine,
+      // Only parasail has modes to choose between; the BLAST task is fixed.
+      ...(info.engine === "parasail" && info.mode ? { mode: info.mode } : {}),
+      alphabet,
+      ...(info.identity_cutoff != null ? { identityCutoff: info.identity_cutoff } : {}),
+      ...(info.evalue_cutoff != null ? { evalueCutoff: info.evalue_cutoff } : {}),
+    };
+  }
+  if (data.links.some((l) => l.metrics.bitscore != null || l.metrics.evalue != null)) {
+    return { engine: "diamond", alphabet };
+  }
+  if (data.links.some((l) => l.query_start != null)) {
+    return { engine: "parasail", mode: hasPartialSpans(data) ? "local" : "global", alphabet };
+  }
+  return null;
+}
+
+/** Whether the next-run settings differ from those behind the loaded figure:
+ * changing them does nothing until the alignment is run again. Settings the
+ * figure doesn't record are not compared. */
+export function settingsChanged(data: FigureData | null, next: JobSettings): boolean {
+  const fig = figureSettings(data);
+  if (!fig) return false;
+  if (fig.alphabet !== next.alphabet || fig.engine !== next.engine) return true;
+  if (next.engine === "parasail" && fig.mode != null && fig.mode !== next.mode) return true;
+  if (fig.identityCutoff != null && Math.abs(fig.identityCutoff - next.identityCutoff) > 1e-9) return true;
+  // The E-value only applies to DIAMOND and BLAST.
+  return fig.evalueCutoff != null && next.engine !== "parasail" && fig.evalueCutoff !== next.evalueCutoff;
+}
+
 /** Length of each gene's aligned sequence, per gene uid, in the alignment's own
  * unit: protein residues (translation length, else bp/3), or nucleotides of the
  * gene's extent for a DNA alignment. */
