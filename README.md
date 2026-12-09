@@ -38,7 +38,7 @@ available:
 | Method | Algorithm | Output per protein pair |
 |---|---|---|
 | Global (default) | Needleman–Wunsch, parasail; BLOSUM62, gap open 11, extend 1 | One alignment |
-| Local | Smith–Waterman, parasail; same scoring | Up to 5 non-overlapping regions. After each alignment the matched query residues are masked and the search is repeated; regions shorter than 5 aa are discarded. |
+| Local | Smith–Waterman, parasail; same scoring | Up to 5 non-overlapping regions. After each alignment the matched query residues are masked and the search is repeated; regions shorter than 5 aa, or with an E-value above 10⁻³, are discarded. The E-value is over every protein compared, as in an all-vs-all BLAST or DIAMOND search, so the cutoff doesn't loosen as more files are added. |
 | DIAMOND | DIAMOND blastp, all-vs-all | Best hit by bitscore; E-value cutoff 10⁻³ |
 
 Metrics stored for each link:

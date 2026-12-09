@@ -177,19 +177,28 @@ def _aln_metrics(res, qlen: int, rlen: int):
     return identity, similarity, coverage, span
 
 
-def _evalue(score: int, qlen: int, rlen: int) -> float:
-    """Karlin–Altschul E-value of a raw local alignment score: K·m·n·e^(−λS)."""
-    return _KA_K * qlen * rlen * math.exp(-_KA_LAMBDA * score)
+def _evalue(score: int, qlen: int, rlen: int, search_space: int) -> float:
+    """Karlin–Altschul E-value of a raw local alignment score: K·m·N·e^(−λS).
+
+    As in a BLAST or DIAMOND all-vs-all search, N is the total length of every
+    protein compared (`search_space`), not just the other protein of the pair.
+    Per pair, an E-value cutoff of 1e-3 lets about one chance hit through per
+    thousand pairs compared: ~100 on a 500-gene input, which single-linkage
+    grouping chains into a few giant groups. m is the shorter protein, the side
+    from which an all-vs-all search finds the hit more significant; it also
+    keeps the E-value independent of which protein is the query.
+    """
+    return _KA_K * min(qlen, rlen) * search_space * math.exp(-_KA_LAMBDA * score)
 
 
-def _local_hsps(seq_a: str, seq_b: str, identity_cutoff: float, evalue_cutoff: float):
+def _local_hsps(seq_a: str, seq_b: str, identity_cutoff: float, evalue_cutoff: float, search_space: int):
     """Non-overlapping significant sub-regions (HSPs) between two proteins.
 
     Repeated Smith–Waterman with masking: align, record the region, mask the
     matched query residues (with '*', which scores strongly negative against every
     residue in BLOSUM62) so the next pass finds a different region. Bounded by
     _MAX_HSPS. Regions must pass both the identity and E-value cutoffs; the
-    E-value uses the full protein lengths. Returns a list of
+    E-value is over the whole search (see _evalue). Returns a list of
     (identity, similarity, coverage, span) tuples.
     """
     qlen, rlen = len(seq_a), len(seq_b)
@@ -211,7 +220,7 @@ def _local_hsps(seq_a: str, seq_b: str, identity_cutoff: float, evalue_cutoff: f
         if (
             qe - qb + 1 < _MIN_HSP_AA
             or identity < identity_cutoff
-            or _evalue(res.score, qlen, rlen) > evalue_cutoff
+            or _evalue(res.score, qlen, rlen, search_space) > evalue_cutoff
         ):
             break
         hsps.append((identity, similarity, coverage, span))
@@ -267,6 +276,10 @@ def _run_parasail(genes, gene_cluster, identity_cutoff, evalue_cutoff, mode, pro
                 target_start=_clamp01(ts), target_end=_clamp01(te),
             ))
 
+    # Local-mode E-values are over the whole search: every protein compared, as a
+    # DIAMOND database of these genes would hold them.
+    search_space = sum(len(g.translation) for g in genes.values())
+
     total = len(reps) * (len(reps) - 1) // 2
     done = 0
     for i in range(len(reps)):
@@ -289,7 +302,7 @@ def _run_parasail(genes, gene_cluster, identity_cutoff, evalue_cutoff, mode, pro
                 m = _aln_metrics(res, len(reps[i]), len(reps[j]))
                 results = [m] if m and m[0] >= identity_cutoff else []
             else:
-                results = _local_hsps(reps[i], reps[j], identity_cutoff, evalue_cutoff)
+                results = _local_hsps(reps[i], reps[j], identity_cutoff, evalue_cutoff, search_space)
             if not results:
                 continue
             for ua in uids_i:

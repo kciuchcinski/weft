@@ -105,6 +105,37 @@ class ParasailEngineTests(unittest.TestCase):
         links = compute_links(clusters, engine="parasail", mode="local", identity_cutoff=0.3)
         self.assertEqual(links, [])
 
+    def test_local_evalue_counts_every_protein_compared(self) -> None:
+        # A and B share only a 10-residue motif: E ≈ 1e-4 when they are all that
+        # is compared, but ≈ 6e-3 once 100 more proteins are in the search, as a
+        # BLAST or DIAMOND all-vs-all search of the same proteins would report it.
+        rng = random.Random(21)
+        motif = _random_protein(rng, 10)
+        a = _random_protein(rng, 95) + motif + _random_protein(rng, 95)
+        b = _random_protein(rng, 60) + motif + _random_protein(rng, 130)
+        pair = [_cluster("c1", "gA", a), _cluster("c2", "gB", b)]
+        self.assertEqual(len(compute_links(pair, engine="parasail", mode="local")), 1)
+
+        crowd = Cluster(uid="c1", name="c1", loci=[Locus(uid="lc1", name="lc1", start=0, end=99999, genes=[
+            Gene(uid=uid, label=uid, start=0, end=600, strand=1, translation=seq)
+            for uid, seq in [("gA", a)] + [(f"pad{i}", _random_protein(rng, 200)) for i in range(100)]
+        ])])
+        self.assertEqual(compute_links([crowd, pair[1]], engine="parasail", mode="local"), [])
+
+    def test_local_mode_links_no_unrelated_proteins_across_many_files(self) -> None:
+        # 300 unrelated proteins in 5 files: ~36,000 pairs compared. Judged one
+        # pair at a time, E ≤ 1e-3 let ~1 chance hit through per thousand pairs,
+        # and grouping chained them into giant groups.
+        rng = random.Random(22)
+        clusters = [
+            Cluster(uid=f"c{c}", name=f"c{c}", loci=[Locus(uid=f"l{c}", name=f"l{c}", start=0, end=99999, genes=[
+                Gene(uid=f"g{c}_{i}", label=f"g{c}_{i}", start=0, end=600, strand=1, translation=_random_protein(rng, 200))
+                for i in range(60)
+            ])])
+            for c in range(5)
+        ]
+        self.assertEqual(compute_links(clusters, engine="parasail", mode="local"), [])
+
     def test_local_mode_groups_match_global_on_example_inputs(self) -> None:
         # Local mode may add a few partial links but must not chain chance matches
         # into extra merges: grouping should match global mode. No skip guard: the
