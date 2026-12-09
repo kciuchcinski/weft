@@ -56,6 +56,44 @@ class ParasailEngineTests(unittest.TestCase):
             self.assertAlmostEqual(start, 0.24, delta=0.06)
             self.assertAlmostEqual(end, 0.76, delta=0.06)
 
+    def test_local_span_starting_at_one_sequences_first_residue(self) -> None:
+        # B is A minus a 50-residue N-terminal extension, so the match starts at
+        # B's first residue but A's 51st. parasail's cigar reports both begins as
+        # 0 here; the span and coverage must still put the match at A's C-terminal 80 %.
+        rng = random.Random(8)
+        core = _random_protein(rng, 200)
+        clusters = [_cluster("c1", "gA", _random_protein(rng, 50) + core), _cluster("c2", "gB", core)]
+        (link,) = compute_links(clusters, engine="parasail", mode="local")
+        self.assertAlmostEqual(link.query_start, 0.2, delta=0.01)
+        self.assertAlmostEqual(link.query_end, 1.0, delta=0.01)
+        self.assertAlmostEqual(link.target_start, 0.0, delta=0.01)
+        self.assertAlmostEqual(link.target_end, 1.0, delta=0.01)
+        self.assertAlmostEqual(link.metrics.coverage, 0.8, delta=0.01)
+
+    def test_local_mode_finds_both_of_two_crossing_regions(self) -> None:
+        # A = D1·x·D2 and B = D2·y·D1: two shared regions in opposite order. Each
+        # starts at the first residue of one protein, so a misread begin used to
+        # misplace it and, when D2 came first, mask all of A up to D2's end,
+        # losing D1. Either input order must find both, correctly placed.
+        rng = random.Random(9)
+        d1, d2 = _random_protein(rng, 80), _random_protein(rng, 80)
+        a = d1 + _random_protein(rng, 40) + d2
+        b = d2 + _random_protein(rng, 40) + d1
+        for first, second in (("a", "b"), ("b", "a")):
+            seqs = {"a": a, "b": b}
+            clusters = [_cluster("c1", "g" + first, seqs[first]), _cluster("c2", "g" + second, seqs[second])]
+            links = compute_links(clusters, engine="parasail", mode="local")
+            self.assertEqual(len(links), 2, f"{first} first")
+            spans = sorted(
+                # Read every link as (span on a, span on b).
+                (l.query_start, l.query_end, l.target_start, l.target_end) if l.query == "ga"
+                else (l.target_start, l.target_end, l.query_start, l.query_end)
+                for l in links
+            )
+            for got, want in zip(spans, [(0.0, 0.4, 0.6, 1.0), (0.6, 1.0, 0.0, 0.4)]):
+                for g, w in zip(got, want):
+                    self.assertAlmostEqual(g, w, delta=0.03, msg=f"{first} first: {spans}")
+
     def test_local_mode_ignores_unrelated_proteins(self) -> None:
         # Unrelated proteins share only short chance matches, which aren't significant.
         # (This seed gives a 30%+-identity SW hit with E ≈ 0.02 that used to pass.)
