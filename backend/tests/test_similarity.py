@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 
 from app.core.models import Cluster, Gene, Locus
+from app.pipeline.errors import InputError
 from app.pipeline.run import run_pipeline
 from app.pipeline.similarity import compute_links
 
@@ -14,9 +15,10 @@ except ImportError:
     HAVE_PARASAIL = False
 
 
-def _cluster(cid: str, uid: str, translation: str) -> Cluster:
-    gene = Gene(uid=uid, label=uid, start=0, end=len(translation) * 3, strand=1, translation=translation)
-    return Cluster(uid=cid, name=cid, loci=[Locus(uid="l" + cid, name="l" + cid, start=0, end=9999, genes=[gene])])
+def _cluster(cid: str, uid: str, translation: str, dna: str = "") -> Cluster:
+    length = len(dna) or len(translation) * 3
+    gene = Gene(uid=uid, label=uid, start=0, end=length, strand=1, translation=translation, dna=dna)
+    return Cluster(uid=cid, name=cid, loci=[Locus(uid="l" + cid, name="l" + cid, start=0, end=99999, genes=[gene])])
 
 
 # 33-residue conserved core flanked by divergent 16-residue tails, so the shared
@@ -33,6 +35,25 @@ _EXAMPLE_INPUTS = Path(__file__).resolve().parents[2] / "examples" / "OXA-232" /
 
 def _random_protein(rng: random.Random, length: int) -> str:
     return "".join(rng.choice(_AMINO) for _ in range(length))
+
+
+def _random_dna(rng: random.Random, length: int) -> str:
+    return "".join(rng.choice("ACGT") for _ in range(length))
+
+
+# Fourfold-degenerate codon families: any third base gives the same amino acid.
+_FOURFOLD = {"A": "GC", "G": "GG", "P": "CC", "T": "AC", "V": "GT"}
+
+
+def _synonymous_pair(rng: random.Random, codons: int) -> tuple[str, str, str]:
+    """One protein encoded twice, with a different third base in every codon."""
+    protein = "".join(rng.choice(list(_FOURFOLD)) for _ in range(codons))
+    a, b = [], []
+    for aa in protein:
+        third_a, third_b = rng.sample("ACGT", 2)
+        a.append(_FOURFOLD[aa] + third_a)
+        b.append(_FOURFOLD[aa] + third_b)
+    return protein, "".join(a), "".join(b)
 
 
 @unittest.skipUnless(HAVE_PARASAIL, "parasail not installed")
@@ -237,10 +258,170 @@ class ParasailEngineTests(unittest.TestCase):
         pairs = {frozenset((l.query, l.target)) for l in links}
         self.assertEqual(len(pairs), 3)
 
+    def test_long_similar_proteins_survive_16_bit_overflow(self) -> None:
+        # 4,000 W×W matches score ~44,000, past the 16-bit range. A saturated
+        # alignment reports score 0, which local mode reads as "no match", so the
+        # link silently vanished unless the alignment is redone in 32 bits.
+        a = "W" * 4000
+        b = a[:-1] + "A"
+        clusters = [_cluster("c1", "gA", a), _cluster("c2", "gB", b)]
+        links = compute_links(clusters, engine="parasail", mode="local", identity_cutoff=0.3)
+        self.assertEqual(len(links), 1)
+        self.assertGreater(links[0].metrics.identity, 0.999)
+
     def test_unknown_engine_raises(self) -> None:
         clusters = [_cluster("c1", "gA", _SEQ_A), _cluster("c2", "gB", _SEQ_B)]
         with self.assertRaises(ValueError):
             compute_links(clusters, engine="bogus")
+
+
+
+@unittest.skipUnless(HAVE_PARASAIL, "parasail not installed")
+class DnaAlignmentTests(unittest.TestCase):
+    def test_dna_sees_synonymous_changes_that_protein_hides(self) -> None:
+        protein, dna_a, dna_b = _synonymous_pair(random.Random(0), 200)
+        clusters = [_cluster("c1", "gA", protein, dna_a), _cluster("c2", "gB", protein, dna_b)]
+
+        (prot_link,) = compute_links(clusters, mode="global", alphabet="protein")
+        (dna_link,) = compute_links(clusters, mode="global", alphabet="dna", identity_cutoff=0.6)
+
+        self.assertEqual(prot_link.metrics.identity, 1.0)
+        # Every third base differs: two of three positions match.
+        self.assertAlmostEqual(dna_link.metrics.identity, 2 / 3, delta=0.03)
+        # Similarity would only repeat identity for DNA, so it isn't reported.
+        self.assertIsNone(dna_link.metrics.similarity)
+        self.assertAlmostEqual(dna_link.query_start, 0.0, delta=0.02)
+        self.assertAlmostEqual(dna_link.query_end, 1.0, delta=0.02)
+
+    def test_dna_local_mode_reports_partial_region(self) -> None:
+        rng = random.Random(1)
+        core = _random_dna(rng, 300)
+        a = _random_dna(rng, 150) + core + _random_dna(rng, 150)
+        b = _random_dna(rng, 150) + core + _random_dna(rng, 150)
+        clusters = [_cluster("c1", "gA", "M", a), _cluster("c2", "gB", "M", b)]
+
+        links = compute_links(clusters, mode="local", alphabet="dna", identity_cutoff=0.6)
+
+        self.assertEqual(len(links), 1)
+        link = links[0]
+        self.assertGreater(link.metrics.identity, 0.95)
+        self.assertAlmostEqual(link.metrics.coverage, 0.5, delta=0.05)
+        for start, end in ((link.query_start, link.query_end), (link.target_start, link.target_end)):
+            self.assertAlmostEqual(start, 0.25, delta=0.03)
+            self.assertAlmostEqual(end, 0.75, delta=0.03)
+
+    def test_dna_local_span_starting_at_one_sequences_first_base(self) -> None:
+        # B is A minus a 150 nt 5' extension: the match starts at B's first base.
+        rng = random.Random(10)
+        core = _random_dna(rng, 600)
+        a = _random_dna(rng, 150) + core
+        clusters = [_cluster("c1", "gA", "M", a), _cluster("c2", "gB", "M", core)]
+        (link,) = compute_links(clusters, mode="local", alphabet="dna", identity_cutoff=0.6)
+        self.assertAlmostEqual(link.query_start, 0.2, delta=0.01)
+        self.assertAlmostEqual(link.target_start, 0.0, delta=0.01)
+        self.assertAlmostEqual(link.metrics.coverage, 0.8, delta=0.01)
+
+    def test_dna_links_do_not_depend_on_input_order(self) -> None:
+        # Families of related coding sequences (substitutions and indels) over three
+        # files. With the query following file order, the 50 nt minimum was checked
+        # on the query side only, so a gapped hit ~50 nt long passed one way round
+        # and not the other (93 gene pairs changed with file order on a 5-phage set).
+        rng = random.Random(25)
+
+        def evolve(seq: str) -> str:
+            out = []
+            for c in seq:
+                r = rng.random()
+                if r < 0.03:
+                    continue
+                if r < 0.06:
+                    out.append(_random_dna(rng, rng.randint(1, 3)))
+                out.append(rng.choice("ACGT") if rng.random() < 0.3 else c)
+            return "".join(out)
+
+        families = [_random_dna(rng, rng.randint(150, 600)) for _ in range(10)]
+        clusters = [
+            Cluster(uid=f"c{c}", name=f"c{c}", loci=[Locus(uid=f"l{c}", name=f"l{c}", start=0, end=99999, genes=[
+                Gene(uid=f"g{c}_{f}", label=f"g{c}_{f}", start=0, end=900, strand=1, translation="M", dna=evolve(fam))
+                for f, fam in enumerate(families)
+            ])])
+            for c in range(3)
+        ]
+
+        def oriented(links):
+            out = []
+            for l in links:
+                m = l.metrics
+                if l.query < l.target:
+                    out.append((l.query, l.target, l.query_start, l.query_end, l.target_start, l.target_end, m.identity, m.coverage))
+                else:
+                    out.append((l.target, l.query, l.target_start, l.target_end, l.query_start, l.query_end, m.identity, m.coverage))
+            return sorted(out)
+
+        for mode in ("global", "local"):
+            forward = oriented(compute_links(clusters, mode=mode, alphabet="dna", identity_cutoff=0.6))
+            backward = oriented(compute_links(clusters[::-1], mode=mode, alphabet="dna", identity_cutoff=0.6))
+            self.assertTrue(forward, mode)
+            self.assertEqual(forward, backward, mode)
+
+    def test_dna_local_mode_ignores_unrelated_sequences(self) -> None:
+        # Four letters give long chance matches; the BLASTN E-value must drop them.
+        rng = random.Random(2)
+        for _ in range(10):
+            clusters = [
+                _cluster("c1", "gA", "M", _random_dna(rng, 900)),
+                _cluster("c2", "gB", "M", _random_dna(rng, 900)),
+            ]
+            self.assertEqual(compute_links(clusters, mode="local", alphabet="dna", identity_cutoff=0.3), [])
+
+    def test_ambiguity_codes_and_masked_regions_score_as_mismatches(self) -> None:
+        # 60 nt shared, then 40 nt of N against real bases, then 60 nt shared. If N
+        # scored 0 the two halves would join into one region over the Ns.
+        rng = random.Random(3)
+        left, right = _random_dna(rng, 60), _random_dna(rng, 60)
+        a = left + "N" * 40 + right
+        b = left + _random_dna(rng, 40) + right
+        clusters = [_cluster("c1", "gA", "M", a), _cluster("c2", "gB", "M", b)]
+        links = compute_links(clusters, mode="local", alphabet="dna", identity_cutoff=0.6)
+        self.assertEqual(len(links), 2)
+        self.assertTrue(all(l.metrics.identity == 1.0 for l in links))
+
+    def test_dna_local_mode_drops_regions_under_50_nt(self) -> None:
+        # A 40 nt exact match is "significant" for one pair (E ≈ 1e-10) but, across
+        # many pairs, short hits like it chain unrelated genes together.
+        rng = random.Random(5)
+        shared = _random_dna(rng, 40)
+        a = _random_dna(rng, 300) + shared + _random_dna(rng, 300)
+        b = _random_dna(rng, 300) + shared + _random_dna(rng, 300)
+        clusters = [_cluster("c1", "gA", "M", a), _cluster("c2", "gB", "M", b)]
+        self.assertEqual(compute_links(clusters, mode="local", alphabet="dna", identity_cutoff=0.6), [])
+
+    def test_genes_without_dna_sit_out(self) -> None:
+        clusters = [_cluster("c1", "gA", "M", _random_dna(random.Random(4), 300)), _cluster("c2", "gB", "M")]
+        self.assertEqual(compute_links(clusters, alphabet="dna"), [])
+
+    def test_diamond_rejects_dna(self) -> None:
+        clusters = [_cluster("c1", "gA", "M", "ATG"), _cluster("c2", "gB", "M", "ATG")]
+        with self.assertRaises(InputError):
+            compute_links(clusters, engine="diamond", alphabet="dna")
+
+    def test_unknown_alphabet_raises(self) -> None:
+        clusters = [_cluster("c1", "gA", _SEQ_A), _cluster("c2", "gB", _SEQ_B)]
+        with self.assertRaises(ValueError):
+            compute_links(clusters, alphabet="rna")
+
+    def test_pipeline_records_dna_alignment_on_example_inputs(self) -> None:
+        paths = sorted(str(p) for p in _EXAMPLE_INPUTS.glob("*.gbk"))
+        self.assertTrue(paths, f"no example inputs in {_EXAMPLE_INPUTS}")
+        fd = run_pipeline(paths, engine="parasail", mode="global", alphabet="dna", identity_cutoff=0.6)
+        self.assertEqual(fd.alignment.engine, "parasail")
+        self.assertEqual(fd.alignment.mode, "global")
+        self.assertEqual(fd.alignment.alphabet, "dna")
+        self.assertTrue(fd.links)
+        self.assertTrue(all(l.metrics.similarity is None for l in fd.links))
+        # Above the ~50 % chance identity of unrelated DNA, genes don't all chain
+        # into one group (at the protein default of 0.3 they do).
+        self.assertGreater(len(fd.groups), 1)
 
 
 if __name__ == "__main__":

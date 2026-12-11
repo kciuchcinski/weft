@@ -1,5 +1,5 @@
 import type { FigureData, MetricKey } from "./types";
-import { buildScene, type LayoutConfig, type Scene } from "./render/layout";
+import { buildScene, isWholeSequence, regionLength, type LayoutConfig, type Scene } from "./render/layout";
 import { computeColours, hiddenGeneUids, type ColourBy, type CustomGroup } from "./render/palette";
 import { makeConfig, type StyleConfig } from "./render/style";
 import { sceneToSVG } from "./render/svg";
@@ -64,17 +64,17 @@ function exportView(scene: Scene, cfg: LayoutConfig, eligible: Set<string> | nul
   };
 }
 
-export function exportSVG(s: FigureState): void {
-  if (!s.data) return;
+export async function exportSVG(s: FigureState): Promise<boolean> {
+  if (!s.data) return false;
   const { cfg, scene } = sceneFrom(s);
   const eligible = geneLabelEligible(s.style.geneLabelScope, s.customGroups, scene.genes);
   const view = exportView(scene, cfg, eligible);
-  void saveFile(new Blob([sceneToSVG(scene, cfg, view, eligible)], { type: "image/svg+xml" }), "weft.svg");
+  return saveFile(new Blob([sceneToSVG(scene, cfg, view, eligible)], { type: "image/svg+xml" }), "weft.svg");
 }
 
 /** `scale` is output pixels per world px. */
-export function exportPNG(s: FigureState, scale = 2): void {
-  if (!s.data) return;
+export async function exportPNG(s: FigureState, scale = 2): Promise<boolean> {
+  if (!s.data) return false;
   const { cfg, scene } = sceneFrom(s);
   const eligible = geneLabelEligible(s.style.geneLabelScope, s.customGroups, scene.genes);
   const view = { ...exportView(scene, cfg, eligible), dpr: scale / EXPORT_ZOOM };
@@ -82,13 +82,49 @@ export function exportPNG(s: FigureState, scale = 2): void {
   canvas.width = Math.max(1, Math.round(view.cssW * view.dpr));
   canvas.height = Math.max(1, Math.round(view.cssH * view.dpr));
   const ctx = canvas.getContext("2d");
-  if (!ctx) return;
+  if (!ctx) return false;
   draw(ctx, scene, view, cfg, eligible);
-  canvas.toBlob((blob) => { if (blob) void saveFile(blob, "weft.png"); });
+  const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res));
+  return blob ? saveFile(blob, "weft.png") : false;
 }
 
-export function exportAlignmentTableCSV(s: FigureState): void {
-  if (!s.data) return;
+/** Record (locus) uid → its name and owning cluster, for visible clusters only. */
+function visibleLoci(s: FigureState): Map<string, { name: string; cluster: string }> {
+  const out = new Map<string, { name: string; cluster: string }>();
+  for (const c of s.data?.clusters ?? []) {
+    if (s.hiddenClusters[c.uid]) continue;
+    for (const l of c.loci) out.set(l.uid, { name: l.name, cluster: c.name });
+  }
+  return out;
+}
+
+const csvField = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+
+export async function exportAlignmentTableCSV(s: FigureState): Promise<boolean> {
+  if (!s.data) return false;
+  if (isWholeSequence(s.data)) {
+    // One row per shared region, in 1-based inclusive coordinates like BLAST's own.
+    const loci = visibleLoci(s);
+    const rows = [
+      "query_cluster,query_record,query_start,query_end,target_cluster,target_record,target_start,target_end,strand,length,identity,bitscore,evalue",
+    ];
+    for (const r of s.data.regions ?? []) {
+      const q = loci.get(r.query);
+      const t = loci.get(r.target);
+      if (!q || !t) continue;
+      const [ts, te] = r.strand < 0 ? [r.target_end, r.target_start + 1] : [r.target_start + 1, r.target_end];
+      rows.push([
+        csvField(q.cluster), csvField(q.name), r.query_start + 1, r.query_end,
+        csvField(t.cluster), csvField(t.name), ts, te,
+        r.strand < 0 ? "-" : "+",
+        regionLength(r),
+        r.metrics.identity ?? "",
+        r.metrics.bitscore ?? "",
+        r.metrics.evalue ?? "",
+      ].join(","));
+    }
+    return saveFile(new Blob([rows.join("\n")], { type: "text/csv" }), "weft-alignment-table.csv");
+  }
   const hidden = hiddenGeneUids(s.data, s.hiddenClusters);
   const rows = [
     "query,target,identity,similarity,coverage,bitscore,evalue",
@@ -104,11 +140,53 @@ export function exportAlignmentTableCSV(s: FigureState): void {
       ].join(",")
     ),
   ];
-  void saveFile(new Blob([rows.join("\n")], { type: "text/csv" }), "weft-alignment-table.csv");
+  return saveFile(new Blob([rows.join("\n")], { type: "text/csv" }), "weft-alignment-table.csv");
 }
 
-export function exportSimilarityMatrixCSV(s: FigureState): void {
-  if (!s.data) return;
+/** Whole-sequence matrix: bp of the row sequence covered by regions shared with
+ * the column sequence (overlapping regions counted once), so it isn't symmetric. */
+function regionMatrixCSV(s: FigureState): string {
+  const clusters = (s.data?.clusters ?? []).filter((c) => !s.hiddenClusters[c.uid]);
+  const loci = visibleLoci(s);
+  const spans = new Map<string, [number, number][]>(); // "row\tcol\trecord" → intervals
+  const add = (row: string, col: string, locus: string, a: number, b: number) => {
+    const key = `${row}\t${col}\t${locus}`;
+    const list = spans.get(key);
+    if (list) list.push([a, b]);
+    else spans.set(key, [[a, b]]);
+  };
+  for (const r of s.data?.regions ?? []) {
+    const q = loci.get(r.query);
+    const t = loci.get(r.target);
+    if (!q || !t || q.cluster === t.cluster) continue;
+    add(q.cluster, t.cluster, r.query, r.query_start, r.query_end);
+    add(t.cluster, q.cluster, r.target, r.target_start, r.target_end);
+  }
+  const covered = new Map<string, number>();
+  for (const [key, list] of spans) {
+    const cell = key.split("\t").slice(0, 2).join("\t");
+    let total = 0;
+    let end = -Infinity;
+    for (const [a, b] of list.sort((x, y) => x[0] - y[0])) {
+      if (b <= end) continue;
+      total += b - Math.max(a, end);
+      end = b;
+    }
+    covered.set(cell, (covered.get(cell) ?? 0) + total);
+  }
+  const names = clusters.map((c) => c.name);
+  const lines = [["bp of row shared with column", ...names.map(csvField)].join(",")];
+  for (const row of names) {
+    lines.push([csvField(row), ...names.map((col) => (row === col ? "" : String(covered.get(`${row}\t${col}`) ?? 0)))].join(","));
+  }
+  return lines.join("\n");
+}
+
+export async function exportSimilarityMatrixCSV(s: FigureState): Promise<boolean> {
+  if (!s.data) return false;
+  if (isWholeSequence(s.data)) {
+    return saveFile(new Blob([regionMatrixCSV(s)], { type: "text/csv" }), "weft-similarity-matrix.csv");
+  }
   // Hidden clusters are left out, so links touching them fall to the guard below.
   const clusters = s.data.clusters.filter((c) => !s.hiddenClusters[c.uid]);
   const clusterByGene = new Map<string, string>();
@@ -132,5 +210,5 @@ export function exportSimilarityMatrixCSV(s: FigureState): void {
   for (const row of names) {
     lines.push([row, ...names.map((col) => String(matrix.get(`${row}\t${col}`) ?? 0))].join(","));
   }
-  void saveFile(new Blob([lines.join("\n")], { type: "text/csv" }), "weft-similarity-matrix.csv");
+  return saveFile(new Blob([lines.join("\n")], { type: "text/csv" }), "weft-similarity-matrix.csv");
 }

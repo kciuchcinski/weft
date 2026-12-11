@@ -1,11 +1,15 @@
-import { useRef, useState } from "react";
 import { useStore } from "../state/store";
-import { errorMessage, loadExampleSession } from "../api";
 import { useUpload } from "../state/useUpload";
+import { chooseInputFiles, chooseSessionFile, jobStatusText, loadExample } from "../actions";
+import MethodPicker from "./MethodPicker";
 
-// Gene arrow slots shared by both lanes. The bottom lane reuses the same
-// x-slots in a shuffled order so a couple of ribbons cross — a tiny, honest
-// depiction of the synteny-with-rearrangement this tool is built to show.
+// A miniature of what Weft draws: two records on their backbones, with ribbons
+// joining similar genes. The second record carries genes 2 and 3 in swapped
+// order (1, 3, 2, 4), so their ribbons cross. Colours are the default palette.
+const C = ["#4E79A7", "#F28E2B", "#E15759", "#76B7B2"];
+
+type HeroGene = { x0: number; x1: number; strand: 1 | -1; group: number };
+
 const SLOTS = [
   [20, 78],
   [90, 148],
@@ -13,94 +17,62 @@ const SLOTS = [
   [230, 288],
 ] as const;
 
-const COLOURS = ["#3862e0", "#14b8a6", "#f59e0b", "#f43f5e"];
-const TOP = [0, 1, 2, 3]; // gene → slot for the top lane
-const BOTTOM = [0, 2, 1, 3]; // gene → slot for the bottom lane (B/C swapped)
+const ROW_Y = [20, 84];
+const GENE_H = 16;
+const TIP = 8;
 
-const Y_TOP = 30;
-const Y_BOTTOM = 82;
-const GENE_H = 18;
-const TIP = 9;
+const row = (order: number[]) => ({
+  x0: 10,
+  x1: 298,
+  genes: order.map((group, slot): HeroGene => ({ x0: SLOTS[slot][0], x1: SLOTS[slot][1], strand: 1, group })),
+});
 
-function arrowPath(x0: number, x1: number, y0: number): string {
-  const h = GENE_H;
-  const r = 3;
-  return [
-    `M ${x0 + r} ${y0}`,
-    `H ${x1 - TIP}`,
-    `L ${x1} ${y0 + h / 2}`,
-    `L ${x1 - TIP} ${y0 + h}`,
-    `H ${x0 + r}`,
-    `Q ${x0} ${y0 + h} ${x0} ${y0 + h - r}`,
-    `V ${y0 + r}`,
-    `Q ${x0} ${y0} ${x0 + r} ${y0}`,
-    "Z",
-  ].join(" ");
+const ROWS = [row([0, 1, 2, 3]), row([0, 2, 1, 3])];
+
+function genePath(g: HeroGene, y: number): string {
+  const top = y - GENE_H / 2;
+  const bot = y + GENE_H / 2;
+  if (g.strand > 0) {
+    const neck = g.x1 - TIP;
+    return `M ${g.x0} ${top} H ${neck} L ${g.x1} ${y} L ${neck} ${bot} H ${g.x0} Z`;
+  }
+  const neck = g.x0 + TIP;
+  return `M ${g.x1} ${top} H ${neck} L ${g.x0} ${y} L ${neck} ${bot} H ${g.x1} Z`;
 }
 
-function ribbonPath(top: readonly [number, number], bot: readonly [number, number]): string {
-  const yT = Y_TOP + GENE_H;
-  const yB = Y_BOTTOM;
-  const mid = (yT + yB) / 2;
-  const [tx0, tx1] = top;
-  const [bx0, bx1] = bot;
-  return `M ${tx0} ${yT} C ${tx0} ${mid} ${bx0} ${mid} ${bx0} ${yB} L ${bx1} ${yB} C ${bx1} ${mid} ${tx1} ${mid} ${tx1} ${yT} Z`;
+// Track centre to track centre, as in render/geometry.ts; the genes are drawn
+// over the ends.
+function ribbonPath(a: HeroGene, ya: number, b: HeroGene, yb: number): string {
+  const mid = (ya + yb) / 2;
+  return `M ${a.x0} ${ya} C ${a.x0} ${mid} ${b.x0} ${mid} ${b.x0} ${yb} L ${b.x1} ${yb} C ${b.x1} ${mid} ${a.x1} ${mid} ${a.x1} ${ya} Z`;
 }
 
-// A living version of the brand glyph: two aligned rows of gene arrows joined
-// by similarity ribbons, drawn in with a gentle stagger. This is exactly the kind
-// of figure the app produces, so the empty state previews the payoff.
 function HeroGlyph() {
+  const ribbons: { d: string; colour: string; row: number }[] = [];
+  for (let r = 0; r < ROWS.length - 1; r++) {
+    for (const a of ROWS[r].genes) {
+      const b = ROWS[r + 1].genes.find((g) => g.group === a.group);
+      if (b) ribbons.push({ d: ribbonPath(a, ROW_Y[r], b, ROW_Y[r + 1]), colour: C[a.group], row: r });
+    }
+  }
   return (
     <div className="welcome-hero" aria-hidden="true">
-      <svg viewBox="0 0 308 118" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <g className="welcome-ribbons">
-          {TOP.map((_, gene) => (
-            <path
-              key={gene}
-              className="welcome-ribbon"
-              style={{ animationDelay: `${0.45 + gene * 0.08}s` }}
-              d={ribbonPath(SLOTS[TOP[gene]], SLOTS[BOTTOM[gene]])}
-              fill={COLOURS[gene]}
-            />
-          ))}
-        </g>
-        {TOP.map((slot, gene) => {
-          const [x0, x1] = SLOTS[slot];
-          return (
-            <path
-              key={`t${gene}`}
-              className="welcome-gene"
-              style={{ animationDelay: `${gene * 0.07}s` }}
-              d={arrowPath(x0, x1, Y_TOP)}
-              fill={COLOURS[gene]}
-            />
-          );
-        })}
-        {BOTTOM.map((slot, gene) => {
-          const [x0, x1] = SLOTS[slot];
-          return (
-            <path
-              key={`b${gene}`}
-              className="welcome-gene"
-              style={{ animationDelay: `${0.12 + gene * 0.07}s` }}
-              d={arrowPath(x0, x1, Y_BOTTOM)}
-              fill={COLOURS[gene]}
-            />
-          );
-        })}
+      <svg viewBox="0 0 308 104" fill="none" xmlns="http://www.w3.org/2000/svg">
+        {ribbons.map((rb, i) => (
+          <path key={i} className="welcome-ribbon" style={{ animationDelay: `${0.35 + rb.row * 0.15}s` }} d={rb.d} fill={rb.colour} />
+        ))}
+        {ROWS.map((row, r) => (
+          <g key={r} className="welcome-row" style={{ animationDelay: `${r * 0.1}s` }}>
+            <line x1={row.x0} x2={row.x1} y1={ROW_Y[r]} y2={ROW_Y[r]} className="welcome-backbone" />
+            {row.genes.map((g, i) => (
+              <path key={i} className="welcome-gene" d={genePath(g, ROW_Y[r])} fill={C[g.group]} />
+            ))}
+          </g>
+        ))}
       </svg>
     </div>
   );
 }
-
-const STATUS_COPY: Record<string, string> = {
-  uploading: "Uploading files…",
-  submitting: "Submitting job…",
-  queued: "Queued…",
-  running: "Aligning sequences with DIAMOND…",
-  "loading example": "Loading example…",
-};
 
 function Spinner() {
   return (
@@ -111,49 +83,25 @@ function Spinner() {
   );
 }
 
+// The empty state. Files dropped anywhere in the window are staged (see
+// DropTarget), so this card only has to show what's staged and how to run it.
 export default function CanvasWelcome() {
-  const loadSession = useStore((s) => s.loadSession);
-  const setJobStatus = useStore((s) => s.setJobStatus);
   const jobStatus = useStore((s) => s.jobStatus);
   const jobError = useStore((s) => s.jobError);
-  const fileRef = useRef<HTMLInputElement>(null);
-
-  // Shared with the left panel: choosing files stages them; Run starts the job.
-  const { staged, stageFiles, runStaged, clearStaged, loading } = useUpload();
-  const [exampleLoading, setExampleLoading] = useState(false);
-  const [drag, setDrag] = useState(false);
-  const busy = loading || exampleLoading;
-
-  const runExample = async () => {
-    setExampleLoading(true);
-    try {
-      loadSession(await loadExampleSession(setJobStatus));
-      setJobStatus("idle");
-    } catch (e) {
-      setJobStatus("failed", errorMessage(e));
-      console.error(e);
-    } finally {
-      setExampleLoading(false);
-    }
-  };
+  const engine = useStore((s) => s.engine);
+  const { staged, runStaged, clearStaged, loading: busy } = useUpload();
 
   const failed = !busy && (jobStatus === "failed" || jobStatus === "no supported files");
-  const statusLabel = STATUS_COPY[jobStatus] ?? "Working…";
+  const alert = failed && (
+    <div className="welcome-alert" role="alert">
+      {jobStatus === "no supported files"
+        ? "Those files aren’t supported. Try GenBank (.gbk/.gb) or GFF3/GTF with FASTA."
+        : jobError ?? "Something went wrong running that job. Check the backend is running, then try again."}
+    </div>
+  );
 
   return (
-    <div
-      className={"welcome" + (drag ? " drag" : "") + (busy ? " busy" : "")}
-      onDragOver={(e) => {
-        e.preventDefault();
-        if (!busy) setDrag(true);
-      }}
-      onDragLeave={() => setDrag(false)}
-      onDrop={(e) => {
-        e.preventDefault();
-        setDrag(false);
-        if (!busy) stageFiles(e.dataTransfer.files);
-      }}
-    >
+    <div className={"welcome" + (busy ? " busy" : "")}>
       <div className="welcome-card">
         <HeroGlyph />
 
@@ -161,87 +109,61 @@ export default function CanvasWelcome() {
           <div className="welcome-loading">
             <div className="welcome-status">
               <Spinner />
-              <span>{statusLabel}</span>
+              <span>{jobStatusText(jobStatus, engine)}</span>
             </div>
             <p className="welcome-sub">
-              Parsing input, running all-vs-all alignment, and grouping similar genes. Hang tight — this can
-              take a moment on real data.
+              Reading the files, comparing each gene with the genes of the other sequences, and grouping
+              similar ones. Larger datasets take longer.
             </p>
           </div>
         ) : staged.length > 0 ? (
           <>
             <h1 className="welcome-title">{staged.length} file{staged.length === 1 ? "" : "s"} ready to align</h1>
-            <p className="welcome-sub">
-              Choose an alignment method and thresholds in the panel on the left, then run.
-            </p>
-
             <ul className="welcome-staged">
               {staged.map((f) => <li key={f.name}>{f.name}</li>)}
             </ul>
-
-            {failed && (
-              <div className="welcome-alert" role="alert">
-                {jobStatus === "no supported files"
-                  ? "Those files aren’t supported. Try GenBank (.gbk/.gb) or GFF3/GTF with FASTA."
-                  : jobError ?? "Something went wrong running that job. Check the backend is running, then try again."}
-              </div>
-            )}
-
+            <div className="welcome-method">
+              <MethodPicker compact />
+            </div>
+            {alert}
             <div className="welcome-actions">
-              <button className="btn btn-primary btn-lg" onClick={runStaged}>
-                Run alignment on {staged.length} file{staged.length === 1 ? "" : "s"}
+              <button className="btn btn-primary btn-lg" onClick={() => void runStaged()}>
+                Run alignment
               </button>
-              <button className="btn btn-lg" onClick={() => fileRef.current?.click()}>
-                Add files
+              <button className="btn btn-lg" onClick={() => chooseInputFiles()}>
+                Add more files
               </button>
             </div>
-
             <p className="welcome-hint">
-              <button className="link-btn" onClick={clearStaged}>Clear staged files</button>
+              More options (splitting multi-record files) are in the Data tab ·{" "}
+              <button className="link-btn" onClick={clearStaged}>Clear files</button>
             </p>
           </>
         ) : (
           <>
-            <h1 className="welcome-title">Compare gene clusters, beautifully.</h1>
+            <h1 className="welcome-title">Compare gene clusters</h1>
             <p className="welcome-sub">
-              Drop in GenBank or GFF3/GTF&nbsp;+&nbsp;FASTA files to line up similar genes across
-              clusters — then refine the figure and export it publication-ready.
+              Weft compares the genes in a set of annotated sequences and draws them as a gene map, with
+              ribbons joining similar genes. Arrange and style the figure here, then export it as SVG or PNG.
             </p>
-
-            {failed && (
-              <div className="welcome-alert" role="alert">
-                {jobStatus === "no supported files"
-                  ? "Those files aren’t supported. Try GenBank (.gbk/.gb) or GFF3/GTF with FASTA."
-                  : jobError ?? "Something went wrong running that job. Check the backend is running, then try again."}
-              </div>
-            )}
-
+            {alert}
             <div className="welcome-actions">
-              <button className="btn btn-primary btn-lg" onClick={runExample}>
-                Load example dataset
+              <button className="btn btn-primary btn-lg" onClick={() => chooseInputFiles()}>
+                Choose files…
               </button>
-              <button className="btn btn-lg" onClick={() => fileRef.current?.click()}>
-                Choose files
+              <button className="btn btn-lg" onClick={() => void loadExample()}>
+                Load example
               </button>
             </div>
-
             <p className="welcome-hint">
-              …or drag &amp; drop files anywhere on this canvas.
+              Accepts GenBank, or GFF3/GTF with FASTA. Drop files anywhere to add them.
+            </p>
+            <p className="welcome-hint welcome-hint-tight">
+              To continue earlier work, <button className="link-btn" onClick={chooseSessionFile}>open a saved session</button>.
             </p>
           </>
         )}
-
-        <input
-          ref={fileRef}
-          type="file"
-          accept=".gbk,.gb,.genbank,.gbf,.gbff,.gff,.gff3,.gtf,.fa,.fna,.fasta,.fas,.faa"
-          multiple
-          hidden
-          onChange={(e) => { stageFiles(e.target.files); e.target.value = ""; }}
-        />
       </div>
-
-      {drag && <div className="welcome-dropveil">Drop to load</div>}
     </div>
   );
 }

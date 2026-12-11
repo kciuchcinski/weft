@@ -1,7 +1,7 @@
 # Weft — single-image build.
 # Stage 1 builds the client. Stage 2 is a pixi/conda runtime that serves both the
-# /api and the built client from one origin, and carries the DIAMOND binary from
-# bioconda. DIAMOND matters here: free hosts give a fraction of a CPU, and the
+# /api and the built client from one origin, and carries the DIAMOND and BLAST+
+# binaries from bioconda (BLAST+ runs whole-sequence comparison). DIAMOND matters here: free hosts give a fraction of a CPU, and the
 # default parasail engine is exact O(N²) pairwise. The engine is gated at runtime (see
 # /api/health), so the app still works anywhere the binary is absent.
 
@@ -15,7 +15,7 @@ RUN npm ci
 COPY frontend/ ./
 RUN npm run build
 
-# ---- Stage 2: backend runtime (Python + DIAMOND + parasail, via pixi) ----
+# ---- Stage 2: backend runtime (Python + DIAMOND + BLAST+ + parasail, via pixi) ----
 # Pinned to amd64: pixi.lock only solves for linux-64 (bioconda has no DIAMOND for
 # linux-aarch64), and it's what Render runs. Without this pin, `docker build` on an
 # ARM machine targets linux/arm64 and `pixi install --locked` fails. Building this

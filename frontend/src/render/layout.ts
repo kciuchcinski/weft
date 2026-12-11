@@ -1,4 +1,4 @@
-import type { FigureData, Gene, Link, MetricKey } from "../types";
+import type { Alphabet, FigureData, Gene, Link, LinkMetrics, MetricKey, RegionLink } from "../types";
 import { UNGROUPED, type CustomGroup, type LegendItem } from "./palette";
 import { measureLabel } from "./labels";
 
@@ -169,8 +169,10 @@ export interface LayoutConfig {
   linkOpacity: number;
   linkThreshold: number;
   /** Hide partial-similarity links whose shared aligned region is shorter than
-   * this many residues (amino acids). 0 = off. Only affects links carrying an
-   * aligned span (parasail local); whole-gene links are never filtered by it. */
+   * this many residues — amino acids, or nucleotides for a DNA alignment (the
+   * name predates DNA mode and is kept so saved sessions still load). 0 = off.
+   * Only affects links carrying an aligned span (parasail local); whole-gene
+   * links are never filtered by it. */
   minFragmentAa: number;
   // Backbone (the sequence line behind each locus).
   backboneColour: string;
@@ -316,9 +318,16 @@ export interface LinkRibbon {
   mx: number; my: number;
   /** Formatted active-metric value, present only when link labels are enabled. */
   label?: string;
-  /** The source similarity link, for hover tooltips (connected genes + metrics). */
-  link: Link;
+  /** The source: a gene-to-gene similarity link, or (whole-sequence mode) a shared
+   * region between two records. Exactly one is set; used by hover tooltips. */
+  link?: Link;
+  region?: RegionLink;
 }
+
+/** Ribbon colours for whole-sequence regions: one reading the same way in both
+ * rows as drawn, and one that crosses over (an inversion, as the rows now face). */
+export const REGION_DIRECT = "#9aa0a6";
+export const REGION_INVERTED = "#4f7fd9";
 
 /** Horizontal scale bar (a nice round bp length) drawn below the figure. */
 export interface ScaleBar {
@@ -457,9 +466,10 @@ export function restoreHiddenInLane(order: string[], stored: string[], hidden: R
 }
 
 /**
- * Map an aligned sub-region [f0,f1] (fractions of protein length, N→C terminus)
- * to the world-x span it occupies on a laid-out gene. The N-terminus sits at `x0`
- * for forward-reading genes (`strand >= 0`) and at `x1` for reverse ones.
+ * Map an aligned sub-region [f0,f1] (fractions of the aligned sequence: protein
+ * N→C, or coding DNA 5'→3') to the world-x span it occupies on a laid-out gene.
+ * The start sits at `x0` for forward-reading genes (`strand >= 0`) and at `x1`
+ * for reverse ones.
  *
  * This single rule also handles reversed clusters with no special case: a reversed
  * gene has its `x0/x1` mirrored AND its `strand` flipped together (see
@@ -518,7 +528,24 @@ const METRIC_ORDER: MetricKey[] = ["identity", "similarity", "coverage", "bitsco
  */
 export function availableMetrics(data: FigureData | null): MetricKey[] {
   if (!data) return [];
-  return METRIC_ORDER.filter((m) => data.links.some((l) => l.metrics[m] != null));
+  const sources = ribbonSources(data);
+  return METRIC_ORDER.filter((m) => sources.some((l) => l.metrics[m] != null));
+}
+
+/** True when the figure compares whole records (BLASTn regions) rather than genes. */
+export function isWholeSequence(data: FigureData | null): boolean {
+  return data?.alignment?.engine === "blastn";
+}
+
+/** What the figure draws as ribbons, and so what the link filters act on: the
+ * shared regions in whole-sequence mode, otherwise the gene links. */
+export function ribbonSources(data: FigureData): { metrics: LinkMetrics }[] {
+  return isWholeSequence(data) ? data.regions ?? [] : data.links;
+}
+
+/** Length of a shared region in bp (the shorter of its two sides). */
+export function regionLength(r: RegionLink): number {
+  return Math.min(r.query_end - r.query_start, r.target_end - r.target_start);
 }
 
 /**
@@ -536,45 +563,115 @@ export function hasPartialSpans(data: FigureData | null): boolean {
   );
 }
 
-/**
- * Describe the alignment that produced the loaded figure, inferred from the
- * links themselves (robust regardless of the current engine/mode selection,
- * which only applies to the *next* upload). DIAMOND links carry bitscore/e-value;
- * parasail links carry aligned spans (partial → local, full-length → global).
- */
-export function describeAlignment(data: FigureData | null): { engine: string | null; mode: string | null } {
-  if (!data || data.links.length === 0) return { engine: null, mode: null };
-  if (data.links.some((l) => l.metrics.bitscore != null || l.metrics.evalue != null)) {
-    return { engine: "DIAMOND", mode: null };
-  }
-  if (data.links.some((l) => l.query_start != null)) {
-    return { engine: "parasail", mode: hasPartialSpans(data) ? "local" : "global" };
-  }
-  return { engine: null, mode: null };
+/** What the loaded figure's links compare. Figures without alignment info
+ * predate DNA mode, so they are protein comparisons. */
+export function alignmentAlphabet(data: FigureData | null): Alphabet {
+  return data?.alignment?.alphabet ?? "protein";
 }
 
-/** Protein length in residues per gene uid (translation length, else bp/3). */
-export function geneAaLengths(data: FigureData): Map<string, number> {
+/**
+ * Describe the alignment that produced the loaded figure (not the current
+ * engine/mode selection, which only applies to the *next* upload). Uses the
+ * alignment info the backend records; figures saved before it existed are
+ * inferred from the links: DIAMOND links carry bitscore/e-value, parasail links
+ * carry aligned spans (partial → local, full-length → global).
+ */
+export function describeAlignment(data: FigureData | null): { engine: string | null; mode: string | null; alphabet: Alphabet } {
+  const alphabet = alignmentAlphabet(data);
+  const info = data?.alignment;
+  if (info) {
+    if (info.engine === "blastn") {
+      // Figures from before BLASTn tasks existed record no mode: they ran blastn.
+      const task = info.mode && info.mode !== "blastn" ? info.mode : "BLASTn";
+      return { engine: task, mode: "whole-sequence", alphabet };
+    }
+    return { engine: info.engine === "diamond" ? "DIAMOND" : info.engine, mode: info.mode ?? null, alphabet };
+  }
+  if (!data || data.links.length === 0) return { engine: null, mode: null, alphabet };
+  if (data.links.some((l) => l.metrics.bitscore != null || l.metrics.evalue != null)) {
+    return { engine: "DIAMOND", mode: null, alphabet };
+  }
+  if (data.links.some((l) => l.query_start != null)) {
+    return { engine: "parasail", mode: hasPartialSpans(data) ? "local" : "global", alphabet };
+  }
+  return { engine: null, mode: null, alphabet };
+}
+
+/** Settings for an alignment job, as the left panel holds them for the next run. */
+export interface JobSettings {
+  engine: string;
+  mode: string;
+  alphabet: Alphabet;
+  identityCutoff: number;
+  evalueCutoff: number;
+}
+
+/** The job settings that produced the loaded figure, as far as it records them.
+ * Figures without alignment info are inferred from their links (see
+ * describeAlignment); cutoffs are unknown for figures saved before they were
+ * recorded. Null when nothing can be told. */
+function figureSettings(data: FigureData | null): Partial<JobSettings> | null {
+  if (!data) return null;
+  const alphabet = alignmentAlphabet(data);
+  const info = data.alignment;
+  if (info) {
+    return {
+      engine: info.engine,
+      // Only parasail has modes to choose between; the BLAST task is fixed.
+      ...(info.engine === "parasail" && info.mode ? { mode: info.mode } : {}),
+      alphabet,
+      ...(info.identity_cutoff != null ? { identityCutoff: info.identity_cutoff } : {}),
+      ...(info.evalue_cutoff != null ? { evalueCutoff: info.evalue_cutoff } : {}),
+    };
+  }
+  if (data.links.some((l) => l.metrics.bitscore != null || l.metrics.evalue != null)) {
+    return { engine: "diamond", alphabet };
+  }
+  if (data.links.some((l) => l.query_start != null)) {
+    return { engine: "parasail", mode: hasPartialSpans(data) ? "local" : "global", alphabet };
+  }
+  return null;
+}
+
+/** Whether the next-run settings differ from those behind the loaded figure:
+ * changing them does nothing until the alignment is run again. Settings the
+ * figure doesn't record are not compared. */
+export function settingsChanged(data: FigureData | null, next: JobSettings): boolean {
+  const fig = figureSettings(data);
+  if (!fig) return false;
+  if (fig.alphabet !== next.alphabet || fig.engine !== next.engine) return true;
+  if (next.engine === "parasail" && fig.mode != null && fig.mode !== next.mode) return true;
+  if (fig.identityCutoff != null && Math.abs(fig.identityCutoff - next.identityCutoff) > 1e-9) return true;
+  // The E-value only applies to DIAMOND and BLAST.
+  return fig.evalueCutoff != null && next.engine !== "parasail" && fig.evalueCutoff !== next.evalueCutoff;
+}
+
+/** Length of each gene's aligned sequence, per gene uid, in the alignment's own
+ * unit: protein residues (translation length, else bp/3), or nucleotides of the
+ * gene's extent for a DNA alignment. */
+export function geneResidueLengths(data: FigureData): Map<string, number> {
+  const dna = alignmentAlphabet(data) === "dna";
   const lens = new Map<string, number>();
   for (const c of data.clusters) {
     for (const l of c.loci) {
       for (const g of l.genes) {
-        const aa = g.translation && g.translation.length > 0 ? g.translation.length : Math.max(1, Math.round((g.end - g.start) / 3));
-        lens.set(g.uid, aa);
+        const bp = Math.max(1, g.end - g.start);
+        const len = dna ? bp : g.translation && g.translation.length > 0 ? g.translation.length : Math.max(1, Math.round(bp / 3));
+        lens.set(g.uid, len);
       }
     }
   }
   return lens;
 }
 
-/** Aligned-region length in residues (the smaller of the two proteins), or null
- * when the link has no aligned span. */
-export function linkFragmentAa(link: Link, aaLens: Map<string, number>): number | null {
+/** Aligned-region length in residues (aa or nt; the smaller of the two genes'),
+ * or null when the link has no aligned span. */
+export function linkFragmentLength(link: Link, lens: Map<string, number>): number | null {
   if (link.query_start == null || link.query_end == null) return null;
-  const qAa = aaLens.get(link.query) ?? 0;
-  const tAa = aaLens.get(link.target) ?? 0;
-  const qFrag = (link.query_end - link.query_start) * qAa;
-  const tFrag = ((link.target_end ?? 1) - (link.target_start ?? 0)) * tAa;
+  const qLen = lens.get(link.query) ?? 0;
+  const tLen = lens.get(link.target) ?? 0;
+  const qFrag = (link.query_end - link.query_start) * qLen;
+  const tFrag = ((link.target_end ?? 1) - (link.target_start ?? 0)) * tLen;
   return Math.min(qFrag, tFrag);
 }
 
@@ -604,6 +701,45 @@ export function formatMetric(value: number | null | undefined, metric: MetricKey
 function passesThreshold(value: number | null | undefined, metric: MetricKey, threshold: number): boolean {
   if (value == null) return false;
   return metricLowerIsBetter(metric) ? value <= threshold : value >= threshold;
+}
+
+/** Where one placed locus sits: its row, and its bp → world-x mapping (which folds
+ * in circular rotation and cluster reversal). `cutBp` is the bp position where a
+ * rotated origin cuts this locus, if it does. */
+interface LocusPlace {
+  lane: number;
+  y: number;
+  cutBp: number | null;
+  x: (bp: number, isEnd: boolean) => number;
+}
+
+/**
+ * A region's ribbon geometry as [query x at its start, query x at its end, target x
+ * matching the query start, target x matching the query end]. Usually one piece;
+ * a region crossing a rotated origin on either record would otherwise stretch
+ * across the whole row, so it is split at the cut into pieces that each stay on
+ * one side. Positions map linearly between the two sides (reversed when inverted).
+ */
+function regionPieces(r: RegionLink, q: LocusPlace, t: LocusPlace): [number, number, number, number][] {
+  const qLen = r.query_end - r.query_start;
+  const tLen = r.target_end - r.target_start;
+  if (qLen <= 0 || tLen <= 0) return [];
+  const qAt = (f: number) => r.query_start + f * qLen;
+  const tAt = (f: number) => (r.strand < 0 ? r.target_end - f * tLen : r.target_start + f * tLen);
+  const cuts = [0, 1];
+  if (q.cutBp != null) cuts.push((q.cutBp - r.query_start) / qLen);
+  if (t.cutBp != null) cuts.push(r.strand < 0 ? (r.target_end - t.cutBp) / tLen : (t.cutBp - r.target_start) / tLen);
+  const fs = [...new Set(cuts.filter((f) => f >= 0 && f <= 1))].sort((a, b) => a - b);
+  const out: [number, number, number, number][] = [];
+  for (let i = 0; i + 1 < fs.length; i++) {
+    const f0 = fs[i];
+    const f1 = fs[i + 1];
+    if (f1 - f0 < 1e-9) continue;
+    // On an inverted region the target runs backwards, so its piece starts at f1.
+    const inv = r.strand < 0;
+    out.push([q.x(qAt(f0), false), q.x(qAt(f1), true), t.x(tAt(f0), inv), t.x(tAt(f1), !inv)]);
+  }
+  return out;
 }
 
 /** Compute a drawable scene (world coordinates) from figure data + lanes + config + gene colours. */
@@ -638,6 +774,8 @@ export function buildScene(
   const clusterBoxes: ClusterBox[] = [];
   const labels: ClusterLabel[] = [];
   const shapeByUid = new Map<string, GeneShape>();
+  // Where each placed locus's bp land in world x (whole-sequence regions need it).
+  const locusPlace = new Map<string, LocusPlace>();
   const indexByUid = new Map(data.clusters.map((c, i) => [c.uid, i]));
   // A gene belongs to at most one custom group; genes in none stay unlabelled.
   const groupLabelByGene = new Map<string, string>();
@@ -702,6 +840,28 @@ export function buildScene(
       if (n0 < -1e-6) { n0 += width; n1 += width; } // wrapped: shift the whole gene
       return [n0, n1];
     };
+
+    // The same rotation and mirroring for single bp positions. A position exactly
+    // at the cut is the left edge as a start and the right edge as an end.
+    c.loci.forEach((locus, li) => {
+      const rel0 = relLoci[li].x0;
+      const relX = (bp: number) => rel0 + (bp - locus.start) * cfg.pxPerBp;
+      const cutRel = R && R > rel0 + 1e-6 && R < relLoci[li].x1 - 1e-6 ? R : null;
+      locusPlace.set(locus.uid, {
+        lane: laneIdx,
+        y: originY,
+        cutBp: cutRel == null ? null : locus.start + (cutRel - rel0) / cfg.pxPerBp,
+        x: (bp, isEnd) => {
+          let r = relX(bp);
+          if (R) {
+            r -= R;
+            if (r < -1e-6 || (isEnd && Math.abs(r) <= 1e-6)) r += width;
+          }
+          const a = toAbs(r);
+          return reversed ? mirror(a) : a;
+        },
+      });
+    });
 
     // Backbone: a circular cluster is one continuous loop, so draw a single line over
     // the full extent; a linear cluster keeps its per-locus segments (with gaps).
@@ -855,21 +1015,58 @@ export function buildScene(
 
   // Links between genes on vertically adjacent lanes.
   const links: LinkRibbon[] = [];
-  // Weakest and strongest drawn link (by normalised strength), for the key.
+  const whole = isWholeSequence(data);
+  // Weakest and strongest drawn ribbon (by normalised strength), for the key.
   let weakest: { norm: number; value: number } | null = null;
   let strongest: { norm: number; value: number } | null = null;
-  // Protein lengths, only needed when the fragment-length filter is active.
-  const aaLens = cfg.minFragmentAa > 0 ? geneAaLengths(data) : null;
-  if (cfg.showLinks) {
+  // Gene lengths, only needed when the fragment-length filter is active.
+  const residueLens = cfg.minFragmentAa > 0 && !whole ? geneResidueLengths(data) : null;
+  if (cfg.showLinks && whole) {
+    // Whole-sequence regions, between records on adjacent lanes. The backend sends
+    // them strongest first; draw them weakest first so strong ones end up on top.
+    const regions = data.regions ?? [];
+    for (let i = regions.length - 1; i >= 0; i--) {
+      const r = regions[i];
+      const q = locusPlace.get(r.query);
+      const t = locusPlace.get(r.target);
+      if (!q || !t || Math.abs(q.lane - t.lane) !== 1) continue;
+      if (!passesThreshold(r.metrics[metric], metric, cfg.linkThreshold)) continue;
+      if (cfg.minFragmentAa > 0 && regionLength(r) < cfg.minFragmentAa) continue;
+      const norm = normaliseMetric(r.metrics[metric], metric);
+      const value = r.metrics[metric] as number; // non-null: passesThreshold
+      if (!weakest || norm < weakest.norm) weakest = { norm, value };
+      if (!strongest || norm > strongest.norm) strongest = { norm, value };
+      const alpha = linkAlpha(norm, cfg.linkOpacity);
+      const label = cfg.showLinkLabels ? formatMetric(r.metrics[metric], metric) : undefined;
+      for (const piece of regionPieces(r, q, t)) {
+        const [ax0, ax1, bx0, bx1] = q.lane < t.lane ? piece : [piece[2], piece[3], piece[0], piece[1]];
+        const [upper, lower] = q.lane < t.lane ? [q, t] : [t, q];
+        // Edges join matching positions, so a ribbon whose two sides run opposite
+        // ways on screen crosses over: an inversion, as the rows are drawn now.
+        const crossed = (ax1 - ax0) * (bx1 - bx0) < 0;
+        links.push({
+          ax0, ax1, ay: upper.y,
+          bx0, bx1, by: lower.y,
+          colour: crossed ? REGION_INVERTED : REGION_DIRECT,
+          alpha,
+          mx: (ax0 + ax1 + bx0 + bx1) / 4,
+          my: (upper.y + lower.y) / 2,
+          label,
+          region: r,
+        });
+      }
+    }
+  }
+  if (cfg.showLinks && !whole) {
     for (const link of data.links) {
       const a = shapeByUid.get(link.query);
       const b = shapeByUid.get(link.target);
       if (!a || !b || Math.abs(a.lane - b.lane) !== 1) continue;
       if (!passesThreshold(link.metrics[metric], metric, cfg.linkThreshold)) continue;
-      if (aaLens) {
+      if (residueLens) {
         // Only partial-similarity links carry a fragment length; whole-gene links
         // (fragment == null) are never dropped by this filter.
-        const frag = linkFragmentAa(link, aaLens);
+        const frag = linkFragmentLength(link, residueLens);
         if (frag != null && frag < cfg.minFragmentAa) continue;
       }
       const norm = normaliseMetric(link.metrics[metric], metric);
@@ -976,11 +1173,12 @@ export function buildScene(
   }
 
   // Link-strength key. Only meaningful with neutral ribbons: with gene colouring
-  // each ribbon's hue varies and a grey ramp would misdescribe them. It sits to the
-  // right of the scale bar, centred on its line; without a scale bar it takes the
-  // scale bar's row on its own.
+  // each ribbon's hue varies and a grey ramp would misdescribe them. Whole-sequence
+  // regions are never gene-coloured, so there it ignores that setting. It sits to
+  // the right of the scale bar, centred on its line; without a scale bar it takes
+  // the scale bar's row on its own.
   let linkLegend: LinkLegend | undefined;
-  if (cfg.showLinkLegend && !cfg.colourLinks && weakest && strongest) {
+  if (cfg.showLinkLegend && (whole || !cfg.colourLinks) && weakest && strongest) {
     // Same text size as the scale-bar label; the ramp is as tall as its end ticks.
     const fs = cfg.scaleFontSize;
     const gap = fs * 0.4;

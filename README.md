@@ -28,27 +28,79 @@ using your own data.
 | GenBank | `.gbk` `.gb` `.genbank` `.gbf` `.gbff` | One file = one cluster. A multi-record file becomes one cluster with several loci, or, with **Split records** ticked for that file, one sequence per record (e.g. the contigs of a draft assembly), starting together in one row. |
 | GFF3 / GTF + FASTA | `.gff` `.gff3` `.gtf` + `.fa` `.fna` `.fasta` `.fas` `.faa` | Annotation and sequence files are paired by basename (e.g. `phage1.gff3` + `phage1.fna`). |
 
-Genes are taken from CDS features. Records with no CDS features are drawn but not aligned.
+Genes are taken from CDS features. Records with no CDS features are drawn but not aligned,
+except by [whole-sequence comparison](#whole-sequence-comparison), which uses each record's
+full sequence.
 
 ### Protein comparison
 
-Every protein is compared with every protein from the other clusters. Three methods are
+Every protein is compared with every protein from the other clusters (see
+[DNA comparison](#dna-comparison) for comparing coding DNA instead). Three methods are
 available:
 
 | Method | Algorithm | Output per protein pair |
 |---|---|---|
 | Global (default) | Needleman–Wunsch, parasail; BLOSUM62, gap open 11, extend 1 | One alignment |
-| Local | Smith–Waterman, parasail; same scoring | Up to 5 non-overlapping regions. After each alignment the matched query residues are masked and the search is repeated; regions shorter than 5 aa, or with an E-value above 10⁻³, are discarded. The E-value is over every protein compared, as in an all-vs-all BLAST or DIAMOND search, so the cutoff doesn't loosen as more files are added. |
+| Local | Smith–Waterman, parasail; same scoring | Up to 5 non-overlapping regions. After each alignment the matched query residues are masked and the search is repeated; regions shorter than 5 aa (50 nt for DNA), or with an E-value above 10⁻³, are discarded. The E-value is over every sequence compared, as in an all-vs-all BLAST or DIAMOND search, so the cutoff doesn't loosen as more files are added. |
 | DIAMOND | DIAMOND blastp, all-vs-all | Best hit by bitscore; E-value cutoff 10⁻³ |
 
 Metrics stored for each link:
 
 - **Identity:** identical positions / alignment length (gaps included)
-- **Similarity:** positive-scoring positions / alignment length
+- **Similarity:** positive-scoring positions / alignment length (proteins only)
 - **Coverage:** the smaller of the two aligned fractions (query span / query length, subject span / subject length)
 - **Bitscore and E-value:** DIAMOND only
 
 In local mode, each ribbon spans only the aligned region of each protein.
+
+### DNA comparison
+
+**Compare → DNA** runs Global or Local on each gene's coding DNA instead of its protein. It
+shows differences that leave the protein unchanged, such as synonymous substitutions, and
+shared sequence between overlapping genes in different reading frames. DIAMOND is not
+available for DNA.
+
+| | Protein | DNA |
+|---|---|---|
+| Sequence | CDS translation | CDS nucleotides on the coding strand (joins spliced) |
+| Scoring | BLOSUM62, gap open 11, extend 1 | Match +2, mismatch −3 (BLASTN), gap open 5, extend 2; ambiguity codes score as mismatches |
+| Local mode: shortest region kept | 5 aa | 50 nt |
+| Local mode: E-value parameters | λ 0.267, K 0.041 | λ 0.625, K 0.41 |
+| Similarity metric | Reported | Not reported (it equals identity) |
+| Default identity cutoff | 0.3 | 0.6 |
+
+Unrelated DNA reaches about 50% identity in a global alignment by chance, against about 16%
+for unrelated protein, so the DNA cutoff must sit well above 0.5. Shorter DNA regions are
+dropped because, across many gene pairs, chance matches under 50 nt are common enough to
+chain unrelated genes into one similarity group.
+
+### Whole-sequence comparison
+
+**Compare → DNA**, method **Whole sequence**, aligns each record's entire
+nucleotide sequence, intergenic DNA included, against every record in the other clusters,
+in the style of Easyfig. Ribbons join the matching stretches of sequence rather than genes.
+
+- **Search:** BLAST+ `blastn -task megablast` (word size 28, BLAST's own default), both
+  strands, E-value cutoff 10⁻³ by default. Records of the same cluster are not compared with
+  each other. megablast reports the conserved core of each shared region with sharp edges;
+  the more sensitive tasks (blastn, dc-megablast) stretch the same regions out into divergent
+  flanking DNA. Stretches below roughly 75–80 % identity are mostly missed.
+- **Filters:** regions below the identity cutoff (default 0.6) or shorter than 50 bp are
+  dropped, and at most 20,000 regions are kept (the highest bitscores).
+- **Metrics per region:** identity, bitscore and E-value. The display filter can also hide
+  regions under a minimum length (bp).
+- **Inversions:** a ribbon whose two ends run opposite ways on screen crosses over and is
+  drawn blue; the others are grey. Reversing a row flips which ribbons cross.
+- **Circular sequences:** a region that crosses a rotated origin is split into two ribbons.
+- **Gene groups:** each region is mapped onto the coding genes it covers on both records. Two
+  genes are paired when the region covers at least 50 bp of each and both read the same way
+  through it (same strand for a direct match, opposite strands for an inverted one). These
+  gene pairs drive similarity groups, colouring, row order and the gene inspector, as in the
+  gene-based modes. Their identity is the length-weighted mean over the covering regions, and
+  coverage is the matched share of the less-covered gene.
+
+Needs BLAST+ on the server (included in the pixi environment and the Docker image).
+Records without sequence (e.g. CONTIG-only GenBank) can't take part.
 
 ### Similarity groups
 
@@ -104,8 +156,8 @@ Canvas controls:
 | Export | Format | Content |
 |---|---|---|
 | Figure | SVG, PNG | Current view; PNG at a selectable scale |
-| Link table | CSV | One row per link, with all metrics |
-| Cluster matrix | CSV | Number of links between each pair of clusters |
+| Link table | CSV | One row per link, with all metrics. Whole-sequence mode: one row per region, with record coordinates (1-based), strand, length and metrics |
+| Cluster matrix | CSV | Number of links between each pair of clusters. Whole-sequence mode: bp of the row cluster shared with the column cluster |
 | Session | JSON | Input-derived data, links, layout, colours and style; can be reopened in Weft |
 
 The session is also autosaved to the browser's local storage. Up to 50 undo steps are kept.
@@ -121,10 +173,10 @@ docker build -t weft .
 docker run -p 8000:8000 weft     # http://localhost:8000
 ```
 
-The image contains parasail and DIAMOND. It targets `linux/amd64`, so an Apple Silicon build should be possible, but it runs under emulation and may take several minutes to start.
+The image contains parasail, DIAMOND and BLAST+. It targets `linux/amd64`, so an Apple Silicon build should be possible, but it runs under emulation and may take several minutes to start.
 
 From source (requires [pixi](https://pixi.sh) and Node.js 20). The pixi environment includes
-DIAMOND.
+DIAMOND and BLAST+.
 
 ```bash
 cd backend && pixi install && pixi run dev     # API on http://localhost:8000
@@ -146,10 +198,11 @@ Default per-job limits:
 |---|---|---|
 | Clusters | 100 | `MAX_CLUSTERS` |
 | Genes, total | 6,000 | `MAX_TOTAL_GENES` |
-| Protein length | 20,000 aa | `MAX_SEQUENCE_LENGTH` |
+| Sequence length (aa, or nt in DNA mode) | 20,000 | `MAX_SEQUENCE_LENGTH` |
 | Upload size | 50 MB | `MAX_UPLOAD_BYTES` (bytes) |
-| Parasail: unique proteins | 800 | fixed |
-| Parasail: protein length | 5,000 aa | fixed |
+| Parasail: unique proteins (or coding sequences in DNA mode) | 800 | fixed |
+| Parasail: protein length | 5,000 aa (15,003 nt in DNA mode) | fixed |
+| Whole-sequence mode: total sequence | 20,000,000 bp | `MAX_TOTAL_BP` |
 
 Server settings: `MAX_CONCURRENT_JOBS` (default 2), `JOB_TIMEOUT_SECONDS` (300),
 `SCRATCH_TTL_SECONDS` (1,800) and `DEFAULT_ENGINE` (`parasail`).

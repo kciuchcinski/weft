@@ -48,13 +48,28 @@ export interface Link {
   query: string;
   target: string;
   metrics: LinkMetrics;
-  // Aligned sub-region on each protein as fractions [0,1] of protein length,
-  // N→C terminus. Present for local (partial-similarity) alignments so the ribbon
+  // Aligned sub-region on each gene as fractions [0,1] of its aligned sequence
+  // (protein N→C, or coding DNA 5'→3'). Present for local (partial-similarity) alignments so the ribbon
   // anchors to just the matched region; absent for whole-gene links.
   query_start?: number;
   query_end?: number;
   target_start?: number;
   target_end?: number;
+}
+
+/** A shared stretch of sequence between two records (whole-sequence mode). Joins
+ * loci, not genes. Coordinates are 0-based, half-open bp on each record's forward
+ * strand; strand −1 marks an inverted match (query_start lines up with target_end). */
+export interface RegionLink {
+  uid: string;
+  query: string; // locus uid
+  target: string; // locus uid
+  query_start: number;
+  query_end: number;
+  target_start: number;
+  target_end: number;
+  strand: number;
+  metrics: LinkMetrics;
 }
 
 export interface Group {
@@ -65,9 +80,26 @@ export interface Group {
   hidden?: boolean;
 }
 
+/** What a similarity job compared: proteins, or each gene's coding DNA. */
+export type Alphabet = "protein" | "dna";
+
+/** How the links were computed. Absent from sessions saved before it existed;
+ * describeAlignment then infers engine/mode from the links. */
+export interface AlignmentInfo {
+  engine: string; // "parasail" | "diamond" | "blastn" (whole sequence)
+  mode?: string | null; // parasail: "global" | "local"; blastn: the BLAST task
+  alphabet?: Alphabet;
+  /** Cutoffs the job ran with; absent in older sessions, and the E-value for parasail. */
+  identity_cutoff?: number | null;
+  evalue_cutoff?: number | null;
+}
+
 export interface FigureData {
   schemaVersion: number;
   clusters: Cluster[];
   links: Link[];
+  /** Whole-sequence mode only; `links` then holds the gene pairs these cover. */
+  regions?: RegionLink[];
   groups: Group[];
+  alignment?: AlignmentInfo | null;
 }

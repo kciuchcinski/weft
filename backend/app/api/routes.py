@@ -15,6 +15,7 @@ from app.core.jobs import job_store
 from app.core.models import JobRequest, ParseReport, ParseRequest
 from app.core.ratelimit import rate_limit_jobs, rate_limit_uploads
 from app.pipeline.parse import parse_files
+from app.pipeline.regions import blastn_available
 from app.pipeline.similarity import diamond_available
 
 router = APIRouter()
@@ -54,12 +55,16 @@ def health():
             "max_clusters": settings.max_clusters,
             "max_total_genes": settings.max_total_genes,
             "max_sequence_length": settings.max_sequence_length,
+            "max_total_bp": settings.max_total_bp,
             "max_concurrent_jobs": settings.max_concurrent_jobs,
             "max_upload_bytes": settings.max_upload_bytes,
         },
         # Which alignment engines this deployment can actually run. The client
-        # hides engine options it can't use (DIAMOND needs the binary on PATH).
-        "engines": ["parasail"] + (["diamond"] if diamond_available() else []),
+        # hides engine options it can't use (DIAMOND and BLASTn need their
+        # binaries on PATH).
+        "engines": ["parasail"]
+        + (["diamond"] if diamond_available() else [])
+        + (["blastn"] if blastn_available() else []),
         "default_engine": settings.default_engine,
     }
 

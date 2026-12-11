@@ -63,6 +63,8 @@ class Settings:
     max_clusters: int = field(default_factory=lambda: _env_int("MAX_CLUSTERS", 100))
     max_total_genes: int = field(default_factory=lambda: _env_int("MAX_TOTAL_GENES", 6_000))
     max_sequence_length: int = field(default_factory=lambda: _env_int("MAX_SEQUENCE_LENGTH", 20_000))
+    # Whole-sequence (BLASTn) mode: combined length of every record compared.
+    max_total_bp: int = field(default_factory=lambda: _env_int("MAX_TOTAL_BP", 20_000_000))
     max_concurrent_jobs: int = field(default_factory=lambda: _env_int("MAX_CONCURRENT_JOBS", 2))
     job_timeout_seconds: int = field(default_factory=lambda: _env_int("JOB_TIMEOUT_SECONDS", 300))
 
