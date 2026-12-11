@@ -4,7 +4,7 @@ import { useUi, type PanelTab } from "../state/ui";
 import { GENBANK_RE, INPUT_ACCEPT, useUpload } from "../state/useUpload";
 import { afterStaging, chooseInputFiles, loadExample, MOD } from "../actions";
 import { availableFields, computeColours, hiddenGeneUids, OTHER_ID, PALETTE_NAMES, type ColourBy } from "../render/palette";
-import { alignmentAlphabet, availableMetrics, CUSTOM_GROUP_LABEL_FIELD, effectiveLanes, geneResidueLengths, hasPartialSpans, linkFragmentLength, metricLowerIsBetter, type GeneShapeKind, isWholeSequence, regionLength, ribbonSources, settingsChanged } from "../render/layout";
+import { alignmentAlphabet, availableMetrics, CUSTOM_GROUP_LABEL_FIELD, effectiveLanes, geneResidueLengths, hasPartialSpans, linkFragmentLength, METRIC_TITLE, metricLowerIsBetter, type GeneShapeKind, isWholeSequence, regionLength, ribbonSources, settingsChanged } from "../render/layout";
 import { saveFile } from "../download";
 import type { FigureData, MetricKey } from "../types";
 import { TAB_LABEL } from "../settingsIndex";
@@ -43,14 +43,7 @@ const METRIC_LABEL: Record<MetricKey, string> = {
 };
 
 // Capitalised labels for the metric dropdown.
-const METRIC_OPTION_LABEL: Record<MetricKey, string> = {
-  identity: "Identity",
-  similarity: "Similarity",
-  coverage: "Coverage",
-  bitscore: "Bit score",
-  evalue: "E-value",
-  jaccard: "Jaccard",
-};
+const METRIC_OPTION_LABEL = METRIC_TITLE;
 
 const TABS: PanelTab[] = ["data", "sequences", "links", "colours", "style"];
 
@@ -533,12 +526,13 @@ function LinksTab({ data }: { data: FigureData }) {
         <CheckField label="Use gene colours" checked={style.colourLinks} disabled={!style.showLinks || wholeShown} onChange={(v) => setStyle({ colourLinks: v })} />
         <CheckField label="Draw straight links" checked={style.straightLinks} disabled={!style.showLinks} onChange={(v) => setStyle({ straightLinks: v })} />
         <CheckField label={`Show ${METRIC_LABEL[activeMetric]} values`} setting="Show link values" checked={style.showLinkLabels} disabled={!style.showLinks} onChange={(v) => setStyle({ showLinkLabels: v })} />
+        <CheckField label={`Show ${METRIC_LABEL[activeMetric]} key`} setting="Show link key" checked={style.showLinkLegend} disabled={!style.showLinks || (style.colourLinks && !wholeShown)} onChange={(v) => setStyle({ showLinkLegend: v })} />
         <CheckField label="Use aligned region only" checked={style.anchorLinksToAligned} disabled={!style.showLinks || wholeShown} onChange={(v) => setStyle({ anchorLinksToAligned: v })} />
         <SliderField label="Opacity" setting="Link opacity" value={style.linkOpacity} min={0} max={1} step={0.05} disabled={!style.showLinks} onChange={(v) => setStyle({ linkOpacity: v })} />
         <Hint>
           {wholeShown
-            ? "Whole-sequence ribbons always join the matched stretches of sequence. Grey ones read the same way in both rows; blue ones cross over, marking an inversion as the rows are drawn."
-            : "“Use aligned region only” narrows local-alignment ribbons to the part of each gene that actually matched."}
+            ? `Whole-sequence ribbons always join the matched stretches of sequence. Grey ones read the same way in both rows; blue ones cross over, marking an inversion as the rows are drawn. The ${METRIC_LABEL[activeMetric]} key sits beside the scale bar.`
+            : `“Use aligned region only” narrows local-alignment ribbons to the part of each gene that actually matched. The ${METRIC_LABEL[activeMetric]} key sits beside the scale bar and needs “Use gene colours” off.`}
         </Hint>
       </Subsection>
     </>

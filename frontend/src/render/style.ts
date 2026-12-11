@@ -75,6 +75,9 @@ export interface StyleConfig {
   /** Cap the legend at this many colours; extra categories collapse into a grey
    * "Other" row. 0 = show every category. */
   maxLegendEntries: number;
+  /** Key mapping ribbon opacity to the active metric's values, beside the scale
+   * bar. Only drawn with neutral (non-gene-coloured) links. */
+  showLinkLegend: boolean;
   // Canvas
   background: string;
 }
@@ -119,6 +122,7 @@ export const DEFAULT_STYLE: StyleConfig = {
   legendFontSize: 13,
   legendSpacing: 18,
   maxLegendEntries: 10,
+  showLinkLegend: false,
   background: "#ffffff",
 };
 
@@ -168,6 +172,7 @@ export function makeConfig(style: StyleConfig): LayoutConfig {
     showLegend: style.showLegend,
     legendFontSize: style.legendFontSize,
     legendSpacing: style.legendSpacing,
+    showLinkLegend: style.showLinkLegend,
     background: style.background,
   };
 }

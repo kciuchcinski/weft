@@ -5,7 +5,7 @@ import { useStore } from "../state/store";
 import { errorMessage, fetchCapabilities, loadExampleSession } from "../api";
 import { GENBANK_RE, useUpload } from "../state/useUpload";
 import { availableFields, computeColours, hiddenGeneUids, OTHER_ID, PALETTE_NAMES, type ColourBy } from "../render/palette";
-import { alignmentAlphabet, availableMetrics, CUSTOM_GROUP_LABEL_FIELD, effectiveLanes, geneResidueLengths, hasPartialSpans, linkFragmentLength, metricLowerIsBetter, type GeneShapeKind, isWholeSequence, regionLength, ribbonSources, settingsChanged } from "../render/layout";
+import { alignmentAlphabet, availableMetrics, CUSTOM_GROUP_LABEL_FIELD, effectiveLanes, geneResidueLengths, hasPartialSpans, linkFragmentLength, METRIC_TITLE, metricLowerIsBetter, type GeneShapeKind, isWholeSequence, regionLength, ribbonSources, settingsChanged } from "../render/layout";
 import { saveFile } from "../download";
 import type { Alphabet, FigureData, MetricKey } from "../types";
 
@@ -43,14 +43,7 @@ const METRIC_LABEL: Record<MetricKey, string> = {
 };
 
 // Capitalised labels for the metric dropdown.
-const METRIC_OPTION_LABEL: Record<MetricKey, string> = {
-  identity: "Identity",
-  similarity: "Similarity",
-  coverage: "Coverage",
-  bitscore: "Bit score",
-  evalue: "E-value",
-  jaccard: "Jaccard",
-};
+const METRIC_OPTION_LABEL = METRIC_TITLE;
 
 /**
  * Slider bounds for the link threshold in the active metric's own units.
@@ -870,12 +863,13 @@ export default function LeftPanel() {
           <CheckField label="Use gene colours" checked={style.colourLinks} disabled={!style.showLinks || wholeShown} onChange={(v) => setStyle({ colourLinks: v })} />
           <CheckField label="Draw straight links" checked={style.straightLinks} disabled={!style.showLinks} onChange={(v) => setStyle({ straightLinks: v })} />
           <CheckField label={`Show ${METRIC_LABEL[activeMetric]} values`} checked={style.showLinkLabels} disabled={!style.showLinks} onChange={(v) => setStyle({ showLinkLabels: v })} />
+          <CheckField label={`Show ${METRIC_LABEL[activeMetric]} key`} checked={style.showLinkLegend} disabled={!style.showLinks || (style.colourLinks && !wholeShown)} onChange={(v) => setStyle({ showLinkLegend: v })} />
           <CheckField label="Use aligned region only" checked={style.anchorLinksToAligned} disabled={!style.showLinks || wholeShown} onChange={(v) => setStyle({ anchorLinksToAligned: v })} />
           <SliderField label="Opacity" value={style.linkOpacity} min={0} max={1} step={0.05} disabled={!style.showLinks} onChange={(v) => setStyle({ linkOpacity: v })} />
           <p className="muted">
             {wholeShown
-              ? "Whole-sequence ribbons always join the matched stretches of sequence. Grey ones read the same way in both rows; blue ones cross over, marking an inversion as the rows are drawn."
-              : "“Use aligned region only” narrows local-alignment ribbons to the part of each gene that actually matched."}
+              ? `Whole-sequence ribbons always join the matched stretches of sequence. Grey ones read the same way in both rows; blue ones cross over, marking an inversion as the rows are drawn. The ${METRIC_LABEL[activeMetric]} key sits beside the scale bar.`
+              : `“Use aligned region only” narrows local-alignment ribbons to the part of each gene that actually matched. The ${METRIC_LABEL[activeMetric]} key sits beside the scale bar and needs “Use gene colours” off.`}
           </p>
         </Subsection>
       </Section>

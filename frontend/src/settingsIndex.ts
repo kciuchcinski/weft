@@ -41,6 +41,7 @@ export const SETTINGS: SettingEntry[] = [
   { label: "Use gene colours", tab: "links", sub: "Appearance", keywords: "ribbon colour" },
   { label: "Draw straight links", tab: "links", sub: "Appearance", keywords: "curved ribbons" },
   { label: "Show link values", tab: "links", sub: "Appearance", keywords: "labels identity numbers" },
+  { label: "Show link key", tab: "links", sub: "Appearance", keywords: "legend scale ramp strength" },
   { label: "Use aligned region only", tab: "links", sub: "Appearance", keywords: "partial local anchor" },
   { label: "Link opacity", tab: "links", sub: "Appearance", keywords: "transparency alpha" },
 

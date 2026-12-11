@@ -30,3 +30,7 @@ docs/
 # Working datasets
 examples/cl1
 cl1-plot.pdf
+
+# Sessions saved into the repo root while working (the example sessions under
+# examples/ and frontend/public/ are tracked on purpose)
+/weft-session.json

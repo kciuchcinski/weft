@@ -70,6 +70,22 @@ export function sceneToSVG(scene: Scene, cfg: LayoutConfig, view: View, geneLabe
       );
     }
   }
+  if (scene.linkLegend) {
+    const k = scene.linkLegend;
+    const font = `font-family="system-ui, sans-serif" font-size="${k.fontSize}" fill="#202124"`;
+    parts.push(
+      `<defs><linearGradient id="weft-link-key" x1="0" y1="0" x2="1" y2="0">` +
+      `<stop offset="0" stop-color="${k.colour}" stop-opacity="${k.alphaLo.toFixed(3)}"/>` +
+      `<stop offset="1" stop-color="${k.colour}" stop-opacity="${k.alphaHi.toFixed(3)}"/>` +
+      `</linearGradient></defs>`,
+      `<rect x="${f1(k.barX)}" y="${f1(k.barY)}" width="${f1(k.barW)}" height="${f1(k.barH)}" fill="url(#weft-link-key)"/>`,
+      `<text x="${f1(k.titleX)}" y="${f1(k.y)}" dominant-baseline="middle" ${font} font-weight="600">${esc(k.title)}</text>`,
+      `<text x="${f1(k.lowX)}" y="${f1(k.y)}" dominant-baseline="middle" ${font}>${esc(k.lowLabel)}</text>`,
+    );
+    if (k.highLabel) {
+      parts.push(`<text x="${f1(k.highX)}" y="${f1(k.y)}" dominant-baseline="middle" ${font}>${esc(k.highLabel)}</text>`);
+    }
+  }
   parts.push(`</g>`);
 
   // Screen space from here on, as in draw().

@@ -126,6 +126,100 @@ class ParasailEngineTests(unittest.TestCase):
         links = compute_links(clusters, engine="parasail", mode="local", identity_cutoff=0.3)
         self.assertEqual(links, [])
 
+    def test_local_evalue_counts_every_protein_compared(self) -> None:
+        # A and B share only a 10-residue motif: E ≈ 1e-4 when they are all that
+        # is compared, but ≈ 6e-3 once 100 more proteins are in the search, as a
+        # BLAST or DIAMOND all-vs-all search of the same proteins would report it.
+        rng = random.Random(21)
+        motif = _random_protein(rng, 10)
+        a = _random_protein(rng, 95) + motif + _random_protein(rng, 95)
+        b = _random_protein(rng, 60) + motif + _random_protein(rng, 130)
+        pair = [_cluster("c1", "gA", a), _cluster("c2", "gB", b)]
+        self.assertEqual(len(compute_links(pair, engine="parasail", mode="local")), 1)
+
+        crowd = Cluster(uid="c1", name="c1", loci=[Locus(uid="lc1", name="lc1", start=0, end=99999, genes=[
+            Gene(uid=uid, label=uid, start=0, end=600, strand=1, translation=seq)
+            for uid, seq in [("gA", a)] + [(f"pad{i}", _random_protein(rng, 200)) for i in range(100)]
+        ])])
+        self.assertEqual(compute_links([crowd, pair[1]], engine="parasail", mode="local"), [])
+
+    def test_local_mode_links_no_unrelated_proteins_across_many_files(self) -> None:
+        # 300 unrelated proteins in 5 files: ~36,000 pairs compared. Judged one
+        # pair at a time, E ≤ 1e-3 let ~1 chance hit through per thousand pairs,
+        # and grouping chained them into giant groups.
+        rng = random.Random(22)
+        clusters = [
+            Cluster(uid=f"c{c}", name=f"c{c}", loci=[Locus(uid=f"l{c}", name=f"l{c}", start=0, end=99999, genes=[
+                Gene(uid=f"g{c}_{i}", label=f"g{c}_{i}", start=0, end=600, strand=1, translation=_random_protein(rng, 200))
+                for i in range(60)
+            ])])
+            for c in range(5)
+        ]
+        self.assertEqual(compute_links(clusters, engine="parasail", mode="local"), [])
+
+    def test_local_mode_finds_a_duplicated_domain_twice_in_either_input_order(self) -> None:
+        # A carries a domain twice, B once. Only the query is masked between
+        # passes, so with B as the query the second copy in A was never found.
+        rng = random.Random(23)
+        dom = _random_protein(rng, 100)
+        a = _random_protein(rng, 30) + dom + _random_protein(rng, 20) + dom + _random_protein(rng, 30)
+        b = _random_protein(rng, 50) + dom + _random_protein(rng, 50)
+        for clusters in (
+            [_cluster("c1", "gA", a), _cluster("c2", "gB", b)],
+            [_cluster("c2", "gB", b), _cluster("c1", "gA", a)],
+        ):
+            links = compute_links(clusters, engine="parasail", mode="local")
+            starts_on_a = sorted(l.query_start if l.query == "gA" else l.target_start for l in links)
+            self.assertEqual(len(starts_on_a), 2, f"{clusters[0].name} first")
+            # The copies start at residues 30 and 150 of A's 280 (a hit may reach
+            # a few residues into the random flank).
+            for got, want in zip(starts_on_a, (30 / 280, 150 / 280)):
+                self.assertAlmostEqual(got, want, delta=0.03)
+
+    def test_links_do_not_depend_on_input_order(self) -> None:
+        # Families of related proteins (substitutions and indels) spread over three
+        # files. Which protein of a pair was the query followed file order, and
+        # with it the choice among equally scoring alignments, the query-side
+        # length check and the masking; the same input must give the same links.
+        rng = random.Random(24)
+
+        def evolve(seq: str) -> str:
+            out = []
+            for c in seq:
+                r = rng.random()
+                if r < 0.03:
+                    continue
+                if r < 0.06:
+                    out.append(_random_protein(rng, rng.randint(1, 3)))
+                out.append(rng.choice(_AMINO) if rng.random() < 0.35 else c)
+            return "".join(out)
+
+        families = [_random_protein(rng, rng.randint(60, 250)) for _ in range(12)]
+        clusters = [
+            Cluster(uid=f"c{c}", name=f"c{c}", loci=[Locus(uid=f"l{c}", name=f"l{c}", start=0, end=99999, genes=[
+                Gene(uid=f"g{c}_{f}", label=f"g{c}_{f}", start=0, end=900, strand=1, translation=evolve(fam))
+                for f, fam in enumerate(families)
+            ])])
+            for c in range(3)
+        ]
+
+        def oriented(links):
+            # Each link as seen from its lower gene uid, so query/target order doesn't matter.
+            out = []
+            for l in links:
+                m = l.metrics
+                if l.query < l.target:
+                    out.append((l.query, l.target, l.query_start, l.query_end, l.target_start, l.target_end, m.identity, m.similarity, m.coverage))
+                else:
+                    out.append((l.target, l.query, l.target_start, l.target_end, l.query_start, l.query_end, m.identity, m.similarity, m.coverage))
+            return sorted(out)
+
+        for mode in ("global", "local"):
+            forward = oriented(compute_links(clusters, engine="parasail", mode=mode))
+            backward = oriented(compute_links(clusters[::-1], engine="parasail", mode=mode))
+            self.assertTrue(forward, mode)
+            self.assertEqual(forward, backward, mode)
+
     def test_local_mode_groups_match_global_on_example_inputs(self) -> None:
         # Local mode may add a few partial links but must not chain chance matches
         # into extra merges: grouping should match global mode. No skip guard: the
@@ -226,6 +320,49 @@ class DnaAlignmentTests(unittest.TestCase):
         self.assertAlmostEqual(link.query_start, 0.2, delta=0.01)
         self.assertAlmostEqual(link.target_start, 0.0, delta=0.01)
         self.assertAlmostEqual(link.metrics.coverage, 0.8, delta=0.01)
+
+    def test_dna_links_do_not_depend_on_input_order(self) -> None:
+        # Families of related coding sequences (substitutions and indels) over three
+        # files. With the query following file order, the 50 nt minimum was checked
+        # on the query side only, so a gapped hit ~50 nt long passed one way round
+        # and not the other (93 gene pairs changed with file order on a 5-phage set).
+        rng = random.Random(25)
+
+        def evolve(seq: str) -> str:
+            out = []
+            for c in seq:
+                r = rng.random()
+                if r < 0.03:
+                    continue
+                if r < 0.06:
+                    out.append(_random_dna(rng, rng.randint(1, 3)))
+                out.append(rng.choice("ACGT") if rng.random() < 0.3 else c)
+            return "".join(out)
+
+        families = [_random_dna(rng, rng.randint(150, 600)) for _ in range(10)]
+        clusters = [
+            Cluster(uid=f"c{c}", name=f"c{c}", loci=[Locus(uid=f"l{c}", name=f"l{c}", start=0, end=99999, genes=[
+                Gene(uid=f"g{c}_{f}", label=f"g{c}_{f}", start=0, end=900, strand=1, translation="M", dna=evolve(fam))
+                for f, fam in enumerate(families)
+            ])])
+            for c in range(3)
+        ]
+
+        def oriented(links):
+            out = []
+            for l in links:
+                m = l.metrics
+                if l.query < l.target:
+                    out.append((l.query, l.target, l.query_start, l.query_end, l.target_start, l.target_end, m.identity, m.coverage))
+                else:
+                    out.append((l.target, l.query, l.target_start, l.target_end, l.query_start, l.query_end, m.identity, m.coverage))
+            return sorted(out)
+
+        for mode in ("global", "local"):
+            forward = oriented(compute_links(clusters, mode=mode, alphabet="dna", identity_cutoff=0.6))
+            backward = oriented(compute_links(clusters[::-1], mode=mode, alphabet="dna", identity_cutoff=0.6))
+            self.assertTrue(forward, mode)
+            self.assertEqual(forward, backward, mode)
 
     def test_dna_local_mode_ignores_unrelated_sequences(self) -> None:
         # Four letters give long chance matches; the BLASTN E-value must drop them.

@@ -263,20 +263,31 @@ def _aln_metrics(res, qlen: int, rlen: int, has_similarity: bool = True):
     return identity, similarity, coverage, span
 
 
-def _evalue(score: int, qlen: int, rlen: int, sc: _Scoring) -> float:
-    """Karlin–Altschul E-value of a raw local alignment score: K·m·n·e^(−λS)."""
-    return sc.ka_k * qlen * rlen * math.exp(-sc.ka_lambda * score)
+def _evalue(score: int, qlen: int, rlen: int, search_space: int, sc: _Scoring) -> float:
+    """Karlin–Altschul E-value of a raw local alignment score: K·m·N·e^(−λS).
+
+    As in a BLAST or DIAMOND all-vs-all search, N is the total length of every
+    sequence compared (`search_space`), not just the other sequence of the pair.
+    Per pair, an E-value cutoff of 1e-3 lets about one chance hit through per
+    thousand pairs compared: ~100 on a 500-gene input, which single-linkage
+    grouping chains into a few giant groups. m is the shorter sequence, the side
+    from which an all-vs-all search finds the hit more significant; it also
+    keeps the E-value independent of which sequence is the query.
+    """
+    return sc.ka_k * min(qlen, rlen) * search_space * math.exp(-sc.ka_lambda * score)
 
 
-def _local_hsps(seq_a: str, seq_b: str, identity_cutoff: float, evalue_cutoff: float, sc: _Scoring):
+def _local_hsps(
+    seq_a: str, seq_b: str, identity_cutoff: float, evalue_cutoff: float, search_space: int, sc: _Scoring
+):
     """Non-overlapping significant sub-regions (HSPs) between two sequences.
 
     Repeated Smith–Waterman with masking: align, record the region, mask the
     matched query residues (with `sc.mask`, which scores negative against every
     residue) so the next pass finds a different region. Bounded by _MAX_HSPS.
-    Regions must pass both the identity and E-value cutoffs; the E-value uses the
-    full sequence lengths. Returns a list of (identity, similarity, coverage,
-    span) tuples.
+    Regions must pass both the identity and E-value cutoffs; the E-value is over
+    the whole search (see _evalue). Returns a list of (identity, similarity,
+    coverage, span) tuples.
     """
     qlen, rlen = len(seq_a), len(seq_b)
     query = seq_a
@@ -289,15 +300,15 @@ def _local_hsps(seq_a: str, seq_b: str, identity_cutoff: float, evalue_cutoff: f
         if m is None:
             break
         identity, similarity, coverage, span = m
-        qb, _ = _aligned_begins(res.get_traceback(), res)
-        qe = res.end_query
-        # Stop at the first region that's too short, below the identity cutoff or
-        # not significant: remaining regions can only score lower, so nothing
-        # better follows.
+        qb, rb = _aligned_begins(res.get_traceback(), res)
+        qe, re_ = res.end_query, res.end_ref
+        # Stop at the first region that's too short (on either sequence), below the
+        # identity cutoff or not significant: remaining regions can only score
+        # lower, so nothing better follows.
         if (
-            qe - qb + 1 < sc.min_hsp
+            min(qe - qb, re_ - rb) + 1 < sc.min_hsp
             or identity < identity_cutoff
-            or _evalue(res.score, qlen, rlen, sc) > evalue_cutoff
+            or _evalue(res.score, qlen, rlen, search_space, sc) > evalue_cutoff
         ):
             break
         hsps.append((identity, similarity, coverage, span))
@@ -364,6 +375,10 @@ def _run_parasail(
             ))
 
     label = f"Aligning ({'DNA, ' if alphabet == 'dna' else ''}{mode})"
+    # Local-mode E-values are over the whole search: every sequence compared, as a
+    # DIAMOND or BLAST database of these genes would hold them.
+    search_space = sum(len(s) for s in seqs.values())
+
     total = len(reps) * (len(reps) - 1) // 2
     done = 0
     for i in range(len(reps)):
@@ -381,14 +396,26 @@ def _run_parasail(
             # Skip pairs with no cross-cluster gene combination (all in one cluster).
             if len(rep_clusters[i] | rep_clusters[j]) == 1:
                 continue
+            # Align each pair the same way round whatever the file order: the longer
+            # sequence as query, ties broken by sequence. The query decides which of
+            # several equally scoring alignments parasail returns, and local mode
+            # masks only the query between passes, so a domain the query carries
+            # twice is found twice; with the order following the files, both came
+            # out differently for the same input.
+            a, b = reps[i], reps[j]
+            swapped = (len(b), b) > (len(a), a)
+            if swapped:
+                a, b = b, a
             if mode == "global":
-                res = _align(parasail.nw_trace_scan_16, parasail.nw_trace_scan_32, reps[i], reps[j], sc)
-                m = _aln_metrics(res, len(reps[i]), len(reps[j]), sc.has_similarity)
+                res = _align(parasail.nw_trace_scan_16, parasail.nw_trace_scan_32, a, b, sc)
+                m = _aln_metrics(res, len(a), len(b), sc.has_similarity)
                 results = [m] if m and m[0] >= identity_cutoff else []
             else:
-                results = _local_hsps(reps[i], reps[j], identity_cutoff, evalue_cutoff, sc)
+                results = _local_hsps(a, b, identity_cutoff, evalue_cutoff, search_space, sc)
             if not results:
                 continue
+            if swapped:  # back to (reps[i], reps[j]) order for the spans
+                results = [(ident, sim, cov, (ts, te, qs, qe)) for ident, sim, cov, (qs, qe, ts, te) in results]
             for ua in uids_i:
                 for ub in seq_to_uids[reps[j]]:
                     if gene_cluster[ua] == gene_cluster[ub]:
