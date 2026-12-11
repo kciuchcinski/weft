@@ -2,7 +2,7 @@ import { create } from "zustand";
 import type { Alphabet, FigureData, MetricKey } from "../types";
 import { DEFAULT_PALETTE, PALETTES, computeColours, type ColourBy, type CustomGroup } from "../render/palette";
 import { DEFAULT_STYLE, makeConfig, type StyleConfig } from "../render/style";
-import { availableMetrics, buildScene, computeCenteringOffsets, effectiveLanes, restoreHiddenInLane, visibleLaneIndices } from "../render/layout";
+import { availableMetrics, buildScene, metricRange, computeCenteringOffsets, effectiveLanes, restoreHiddenInLane, visibleLaneIndices } from "../render/layout";
 
 /** A drop target for moving a cluster: into an existing lane, or a brand-new lane. */
 export type MoveTarget =
@@ -407,27 +407,36 @@ export const useStore = create<AppState>((set, get) => {
   // Loading fresh data resets grouping to one cluster per row and clears positions.
   // Custom groups reference gene uids from the previous dataset, so drop them too.
   // A new dataset invalidates prior gene-uid-keyed state, so it clears history too.
+  // It is a fresh alignment run (sessions load through loadSession), so the link
+  // filters go back to showing everything: the method may have changed, and with it
+  // the threshold metric's range and the fragment filter's unit (aa, nt or bp). A
+  // kept value would hide links with no sign of it, e.g. a bp cutoff from a
+  // whole-sequence run applied as aa.
   setData: (data) =>
-    set((s) => ({
-      data,
-      lanes: initialLanes(data),
-      clusterOffsets: {},
-      circularClusters: {},
-      clusterRotation: {},
-      clusterSpaceAbove: {},
-      hiddenClusters: {},
-      customGroups: [],
-      activeCustomGroup: null,
-      // With its groups gone, custom colouring would paint every gene grey.
-      colourBy: s.colourBy === "custom" ? "group" : s.colourBy,
-      // Row names key off cluster uids, which are fresh for each dataset.
-      rowNames: {},
-      activeMetric: clampMetric(s.activeMetric, data),
-      // The inspector's target is a gene uid from the outgoing dataset.
-      selectedGene: null,
-      past: [],
-      future: [],
-    })),
+    set((s) => {
+      const activeMetric = clampMetric(s.activeMetric, data);
+      return {
+        data,
+        style: { ...s.style, linkThreshold: metricRange(activeMetric, data).showAll, minFragmentAa: 0 },
+        lanes: initialLanes(data),
+        clusterOffsets: {},
+        circularClusters: {},
+        clusterRotation: {},
+        clusterSpaceAbove: {},
+        hiddenClusters: {},
+        customGroups: [],
+        activeCustomGroup: null,
+        // With its groups gone, custom colouring would paint every gene grey.
+        colourBy: s.colourBy === "custom" ? "group" : s.colourBy,
+        // Row names key off cluster uids, which are fresh for each dataset.
+        rowNames: {},
+        activeMetric,
+        // The inspector's target is a gene uid from the outgoing dataset.
+        selectedGene: null,
+        past: [],
+        future: [],
+      };
+    }),
 
   setStaged: (staged) => set({ staged }),
   setSeparateRecords: (name, on) => set((s) => ({ separateRecords: { ...s.separateRecords, [name]: on } })),

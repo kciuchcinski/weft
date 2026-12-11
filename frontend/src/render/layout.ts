@@ -543,6 +543,41 @@ export function ribbonSources(data: FigureData): { metrics: LinkMetrics }[] {
   return isWholeSequence(data) ? data.regions ?? [] : data.links;
 }
 
+/**
+ * Slider bounds for the link threshold in the active metric's own units.
+ * Fraction metrics are fixed to 0–1; bitscore/E-value ranges are derived from
+ * the loaded links so the slider spans what the data actually contains.
+ */
+export function metricRange(metric: MetricKey, data: FigureData | null) {
+  const lower = metricLowerIsBetter(metric);
+  const bounded01 = metric === "identity" || metric === "similarity" || metric === "coverage" || metric === "jaccard";
+  let lo = 0;
+  let hi = 1;
+  if (!bounded01) {
+    let dmin = Infinity;
+    let dmax = -Infinity;
+    for (const l of data ? ribbonSources(data) : []) {
+      const v = l.metrics[metric];
+      if (typeof v === "number") {
+        if (v < dmin) dmin = v;
+        if (v > dmax) dmax = v;
+      }
+    }
+    if (isFinite(dmin) && isFinite(dmax) && dmax > dmin) {
+      lo = Math.min(0, dmin);
+      hi = dmax;
+    } else {
+      lo = 0;
+      hi = metric === "bitscore" ? 1000 : 1;
+    }
+  }
+  const span = hi - lo || 1;
+  const step = bounded01 ? 0.01 : metric === "bitscore" ? Math.max(1, Math.round(span / 100)) : span / 100;
+  // "Show everything" sits at the permissive end of the range.
+  const showAll = lower ? hi : lo;
+  return { lo, hi, step, lower, showAll };
+}
+
 /** Length of a shared region in bp (the shorter of its two sides). */
 export function regionLength(r: RegionLink): number {
   return Math.min(r.query_end - r.query_start, r.target_end - r.target_start);
@@ -1019,8 +1054,13 @@ export function buildScene(
   // Weakest and strongest drawn ribbon (by normalised strength), for the key.
   let weakest: { norm: number; value: number } | null = null;
   let strongest: { norm: number; value: number } | null = null;
-  // Gene lengths, only needed when the fragment-length filter is active.
-  const residueLens = cfg.minFragmentAa > 0 && !whole ? geneResidueLengths(data) : null;
+  // Gene lengths, only needed when the fragment-length filter is active. It applies
+  // only to alignments with partial spans, the same test that shows its slider:
+  // global links carry a full 0–1 span, so they would otherwise be filtered on
+  // whole-gene length by a value left over from a local or whole-sequence run, with
+  // no control on screen to undo it.
+  const residueLens =
+    cfg.minFragmentAa > 0 && !whole && hasPartialSpans(data) ? geneResidueLengths(data) : null;
   if (cfg.showLinks && whole) {
     // Whole-sequence regions, between records on adjacent lanes. The backend sends
     // them strongest first; draw them weakest first so strong ones end up on top.
@@ -1064,8 +1104,8 @@ export function buildScene(
       if (!a || !b || Math.abs(a.lane - b.lane) !== 1) continue;
       if (!passesThreshold(link.metrics[metric], metric, cfg.linkThreshold)) continue;
       if (residueLens) {
-        // Only partial-similarity links carry a fragment length; whole-gene links
-        // (fragment == null) are never dropped by this filter.
+        // DIAMOND links carry no span (fragment == null) and are never dropped;
+        // global ones never get here (residueLens is null without partial spans).
         const frag = linkFragmentLength(link, residueLens);
         if (frag != null && frag < cfg.minFragmentAa) continue;
       }

@@ -4,7 +4,7 @@ import { useUi, type PanelTab } from "../state/ui";
 import { GENBANK_RE, INPUT_ACCEPT, useUpload } from "../state/useUpload";
 import { afterStaging, chooseInputFiles, loadExample, MOD } from "../actions";
 import { availableFields, computeColours, hiddenGeneUids, OTHER_ID, PALETTE_NAMES, type ColourBy } from "../render/palette";
-import { alignmentAlphabet, availableMetrics, CUSTOM_GROUP_LABEL_FIELD, effectiveLanes, geneResidueLengths, hasPartialSpans, linkFragmentLength, METRIC_TITLE, metricLowerIsBetter, type GeneShapeKind, isWholeSequence, regionLength, ribbonSources, settingsChanged } from "../render/layout";
+import { alignmentAlphabet, availableMetrics, CUSTOM_GROUP_LABEL_FIELD, effectiveLanes, geneResidueLengths, hasPartialSpans, linkFragmentLength, METRIC_TITLE, metricRange, type GeneShapeKind, isWholeSequence, regionLength, settingsChanged } from "../render/layout";
 import { saveFile } from "../download";
 import type { FigureData, MetricKey } from "../types";
 import { TAB_LABEL } from "../settingsIndex";
@@ -46,41 +46,6 @@ const METRIC_LABEL: Record<MetricKey, string> = {
 const METRIC_OPTION_LABEL = METRIC_TITLE;
 
 const TABS: PanelTab[] = ["data", "sequences", "links", "colours", "style"];
-
-/**
- * Slider bounds for the link threshold in the active metric's own units.
- * Fraction metrics are fixed to 0–1; bitscore/E-value ranges are derived from
- * the loaded links so the slider spans what the data actually contains.
- */
-function metricRange(metric: MetricKey, data: FigureData | null) {
-  const lower = metricLowerIsBetter(metric);
-  const bounded01 = metric === "identity" || metric === "similarity" || metric === "coverage" || metric === "jaccard";
-  let lo = 0;
-  let hi = 1;
-  if (!bounded01) {
-    let dmin = Infinity;
-    let dmax = -Infinity;
-    for (const l of data ? ribbonSources(data) : []) {
-      const v = l.metrics[metric];
-      if (typeof v === "number") {
-        if (v < dmin) dmin = v;
-        if (v > dmax) dmax = v;
-      }
-    }
-    if (isFinite(dmin) && isFinite(dmax) && dmax > dmin) {
-      lo = Math.min(0, dmin);
-      hi = dmax;
-    } else {
-      lo = 0;
-      hi = metric === "bitscore" ? 1000 : 1;
-    }
-  }
-  const span = hi - lo || 1;
-  const step = bounded01 ? 0.01 : metric === "bitscore" ? Math.max(1, Math.round(span / 100)) : span / 100;
-  // "Show everything" sits at the permissive end of the range.
-  const showAll = lower ? hi : lo;
-  return { lo, hi, step, lower, showAll };
-}
 
 // Editor for hand-built colour groups. Users create groups here, make one active,
 // then click genes on the figure (CanvasView) to add/remove them. Each group owns
