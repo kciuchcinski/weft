@@ -4,7 +4,6 @@ import { useUi } from "../state/ui";
 import { describeAlignment } from "../render/layout";
 import { chooseSessionFile, exportAs, jobStatusText, MOD, newFigure, saveSession, type ExportKind } from "../actions";
 import { CaretIcon, SidebarIcon } from "./icons";
-import UiSwitch from "./UiSwitch";
 
 // A compact synteny glyph: two aligned rows of gene arrows joined by a link
 // ribbon, echoing what the app produces. Rendered as the brand mark.
@@ -237,7 +236,6 @@ export default function TopBar() {
       </div>
 
       <div className="topbar-actions">
-        <UiSwitch />
         <span className="history-btns">
           <button className="btn btn-icon btn-ghost" onClick={() => useStore.getState().undo()} disabled={!canUndo} title={`Undo (${MOD}Z)`} aria-label="Undo"><UndoIcon /></button>
           <button className="btn btn-icon btn-ghost" onClick={() => useStore.getState().redo()} disabled={!canRedo} title={`Redo (${MOD}⇧Z)`} aria-label="Redo"><RedoIcon /></button>
