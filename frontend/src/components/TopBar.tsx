@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useStore } from "../state/store";
 import { useUi } from "../state/ui";
-import { describeAlignment } from "../render/layout";
 import { chooseSessionFile, exportAs, jobStatusText, MOD, newFigure, saveSession, type ExportKind } from "../actions";
 import { CaretIcon, SidebarIcon } from "./icons";
+import MethodTag from "./MethodTag";
 
 // A compact synteny glyph: two aligned rows of gene arrows joined by a link
 // ribbon, echoing what the app produces. Rendered as the brand mark.
@@ -168,18 +168,27 @@ export default function TopBar() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // Base info: how much is loaded and which alignment produced it.
+  // Base info: how much is loaded. The method has its own tag, ahead of it so
+  // the counts are what ellipsise when space runs out.
   const clusterCount = data?.clusters.length ?? 0;
   const geneCount = data
     ? data.clusters.reduce((n, c) => n + c.loci.reduce((m, l) => m + l.genes.length, 0), 0)
     : 0;
-  const align = describeAlignment(data);
-  const engineLabel = align.engine && align.alphabet === "dna" ? `${align.engine}, DNA` : align.engine;
-  const alignLabel = engineLabel
-    ? align.mode
-      ? `${align.mode} mode (${engineLabel})`
-      : engineLabel
-    : null;
+
+  // The counts are the first thing to give way: rather than an ellipsis cutting
+  // them to a stub, they go entirely when they don't fit in full.
+  const infoRef = useRef<HTMLSpanElement>(null);
+  const [infoFits, setInfoFits] = useState(true);
+  useLayoutEffect(() => {
+    const el = infoRef.current;
+    if (!el) return;
+    const check = () => setInfoFits(el.scrollWidth <= el.clientWidth + 1);
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    if (el.parentElement) ro.observe(el.parentElement);
+    return () => ro.disconnect();
+  }, [hasData, clusterCount, geneCount]);
 
   // The pill only speaks up when there's something to say: work in progress, or a
   // failure (which it links to the Data tab, where the details are).
@@ -201,16 +210,10 @@ export default function TopBar() {
           <BrandMark />
           Weft
         </span>
+        <MethodTag />
         {hasData && (
-          <span className="topbar-info">
-            <span className="topbar-info-sep">·</span>
+          <span ref={infoRef} className="topbar-info" style={infoFits ? undefined : { visibility: "hidden" }}>
             {clusterCount} {clusterCount === 1 ? "sequence" : "sequences"} · {geneCount} genes
-            {alignLabel && (
-              <>
-                <span className="topbar-info-sep">·</span>
-                {alignLabel}
-              </>
-            )}
           </span>
         )}
         {jobRunning && (

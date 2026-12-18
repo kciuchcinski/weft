@@ -4,9 +4,9 @@ import { useUi, type PanelTab } from "../state/ui";
 import { runStaged } from "../state/useUpload";
 import { chooseInputFiles, chooseSessionFile, exportAs, loadExample, MOD, newFigure, saveSession, viewCommand } from "../actions";
 import { PALETTE_NAMES, type ColourBy } from "../render/palette";
-import type { GeneShapeKind } from "../render/layout";
+import { isWholeSequence, type GeneShapeKind } from "../render/layout";
 import type { StyleConfig } from "../render/style";
-import { SETTINGS, TAB_LABEL } from "../settingsIndex";
+import { SETTINGS, settingShown, TAB_LABEL } from "../settingsIndex";
 import { SearchIcon } from "./icons";
 
 interface Command {
@@ -40,6 +40,8 @@ function useCommands(): Command[] {
   const st = useStore();
   const ui = useUi();
   const hasData = !!st.data;
+  // Whole-sequence figures don't colour genes: colour commands have nothing to do.
+  const noColours = isWholeSequence(st.data);
   const style = st.style;
 
   return useMemo(() => {
@@ -88,7 +90,7 @@ function useCommands(): Command[] {
       })),
 
       toggle("showLinks", "links", "ribbons"),
-      toggle("showLegend", "legend", "key"),
+      { ...toggle("showLegend", "legend", "key"), disabled: noColours },
       toggle("showScaleBar", "scale bar", "kb"),
       toggle("showClusterNames", "sequence names", "labels"),
       toggle("showLinkLabels", "link values", "identity numbers"),
@@ -108,7 +110,7 @@ function useCommands(): Command[] {
         group: "Figure",
         keywords: "colour color mapping",
         state: st.colourBy === c ? "Current" : undefined,
-        disabled: !hasData,
+        disabled: !hasData || noColours,
         run: () => {
           st.setColourBy(c);
           if (c === "custom" || c === "field") {
@@ -123,7 +125,7 @@ function useCommands(): Command[] {
         group: "Figure",
         keywords: "colours scheme color",
         state: st.paletteName === p ? "Current" : undefined,
-        disabled: !hasData,
+        disabled: !hasData || noColours,
         run: () => st.setPaletteName(p),
       })),
       ...(["arrow", "triangle", "rounded", "box"] as GeneShapeKind[]).map((g) => ({
@@ -139,10 +141,10 @@ function useCommands(): Command[] {
       { id: "reset-origins", title: "Reset all origins", group: "Figure", keywords: "rotation circular", disabled: !Object.values(st.clusterRotation).some((v) => v), run: st.resetAllClusterRotations },
       { id: "all-circular", title: "Mark all sequences circular", group: "Figure", keywords: "plasmid origin", disabled: !hasData, run: () => st.setAllClustersCircular(true) },
       { id: "all-linear", title: "Mark all sequences linear", group: "Figure", disabled: !hasData, run: () => st.setAllClustersCircular(false) },
-      { id: "reset-colours", title: "Reset hand-picked colours", group: "Figure", keywords: "overrides", disabled: !Object.keys(st.overrides).length, run: st.clearOverrides },
+      { id: "reset-colours", title: "Reset hand-picked colours", group: "Figure", keywords: "overrides", disabled: noColours || !Object.keys(st.overrides).length, run: st.clearOverrides },
       { id: "reset-style", title: "Reset all style settings", group: "Figure", keywords: "defaults", run: st.resetStyle },
 
-      ...SETTINGS.map((s) => ({
+      ...SETTINGS.filter((s) => settingShown(s, { data: st.data, engine: st.engine })).map((s) => ({
         id: `setting-${s.label}`,
         title: s.label,
         group: "Settings",

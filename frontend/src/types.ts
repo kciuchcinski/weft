@@ -84,7 +84,7 @@ export interface Group {
 export type Alphabet = "protein" | "dna";
 
 /** How the links were computed. Absent from sessions saved before it existed;
- * describeAlignment then infers engine/mode from the links. */
+ * figureMethod then infers engine/mode from the links. */
 export interface AlignmentInfo {
   engine: string; // "parasail" | "diamond" | "blastn" (whole sequence)
   mode?: string | null; // parasail: "global" | "local"; blastn: the BLAST task

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { fetchCapabilities } from "../api";
-import { comparisonOf, useStore, type Comparison } from "../state/store";
+import { useStore } from "../state/store";
+import { COMPARISON_LABEL, comparisonOf, methodKeyOf, methodTitle, type Comparison } from "../method";
 import { Hint, Segmented, SliderField } from "./controls";
 
 /**
@@ -64,14 +65,14 @@ export default function MethodPicker({ compact }: { compact?: boolean }) {
         label="Compare"
         value={comparison}
         options={[
-          { value: "cds-aa", label: "CDS · AA", title: "Coding sequences, translated: compare the proteins" },
-          { value: "cds-nt", label: "CDS · NT", title: "Coding sequences as nucleotides: compare the genes' DNA" },
+          { value: "cds-aa", label: COMPARISON_LABEL["cds-aa"].short, title: COMPARISON_LABEL["cds-aa"].long },
+          { value: "cds-nt", label: COMPARISON_LABEL["cds-nt"].short, title: COMPARISON_LABEL["cds-nt"].long },
           {
             value: "whole",
-            label: "Whole seq.",
+            label: COMPARISON_LABEL.whole.short,
             disabled: !hasBlastn,
             title: hasBlastn
-              ? "Whole records as DNA, intergenic regions included"
+              ? COMPARISON_LABEL.whole.long
               : "Needs BLAST+ (blastn), which isn't installed on this server",
           },
         ]}
@@ -81,7 +82,7 @@ export default function MethodPicker({ compact }: { compact?: boolean }) {
         <div className="field" data-setting="Alignment method">
           <span>Alignment method</span>
           <div className="method-fixed" title="BLAST+ blastn, task megablast, run between whole records">
-            Megablast — BLAST+ blastn
+            {methodTitle("blastn")}
           </div>
         </div>
       )}
@@ -89,7 +90,7 @@ export default function MethodPicker({ compact }: { compact?: boolean }) {
         <label className="field" data-setting="Alignment method">
           <span>Alignment method</span>
           <select
-            value={engine === "parasail" ? `parasail-${mode}` : engine}
+            value={methodKeyOf(engine, mode)}
             onChange={(e) => {
               const v = e.target.value;
               if (v === "diamond") setEngine(v);
@@ -99,11 +100,11 @@ export default function MethodPicker({ compact }: { compact?: boolean }) {
               }
             }}
           >
-            <option value="parasail-global" title={`Compares whole ${dna ? "genes" : "proteins"} end to end`}>Global — Needleman–Wunsch</option>
-            <option value="parasail-local" title="Finds matching regions (domains) within genes">Local — Smith–Waterman</option>
+            <option value="parasail-global" title={`Compares whole ${dna ? "genes" : "proteins"} end to end`}>{methodTitle("parasail-global")}</option>
+            <option value="parasail-local" title="Finds matching regions (domains) within genes">{methodTitle("parasail-local")}</option>
             {!dna && (
               <option value="diamond" disabled={!engines.includes("diamond")} title="Fast heuristic search, best for large datasets">
-                DIAMOND — blastp{engines.includes("diamond") ? "" : " (unavailable on this server)"}
+                {methodTitle("diamond")}{engines.includes("diamond") ? "" : " (unavailable on this server)"}
               </option>
             )}
           </select>

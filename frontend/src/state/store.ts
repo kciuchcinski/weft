@@ -2,6 +2,7 @@ import { create } from "zustand";
 import type { Alphabet, FigureData, MetricKey } from "../types";
 import { DEFAULT_PALETTE, PALETTES, computeColours, type ColourBy, type CustomGroup } from "../render/palette";
 import { DEFAULT_STYLE, makeConfig, type StyleConfig } from "../render/style";
+import type { Comparison } from "../method";
 import { availableMetrics, buildScene, metricRange, computeCenteringOffsets, effectiveLanes, restoreHiddenInLane, visibleLaneIndices } from "../render/layout";
 
 /** A drop target for moving a cluster: into an existing lane, or a brand-new lane. */
@@ -65,9 +66,7 @@ export const SESSION_SCHEMA_VERSION = 1;
  * globally at ~50 % identity by chance (four letters), against ~16 % for protein,
  * so the protein default would link every DNA gene pair. */
 /** What a job compares, as the new interface offers it. */
-export type Comparison = "cds-aa" | "cds-nt" | "whole";
-export const comparisonOf = (s: { alphabet: Alphabet; engine: string }): Comparison =>
-  s.engine === "blastn" ? "whole" : s.alphabet === "dna" ? "cds-nt" : "cds-aa";
+export { comparisonOf, type Comparison } from "../method";
 
 export const DEFAULT_IDENTITY_CUTOFF: Record<Alphabet, number> = { protein: 0.3, dna: 0.6 };
 

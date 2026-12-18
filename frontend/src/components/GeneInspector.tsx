@@ -182,7 +182,7 @@ export default function GeneInspector() {
                   <button
                     className="gi-link-row"
                     disabled={!partner}
-                    title={partner ? "Inspect this protein" : undefined}
+                    title={partner ? `Inspect this ${dna ? "gene" : "protein"}` : undefined}
                     onClick={() => partner && selectGene(partner.gene.uid)}
                     onMouseEnter={() => setHighlightedLink(link.uid)}
                     onMouseLeave={() => setHighlightedLink(null)}

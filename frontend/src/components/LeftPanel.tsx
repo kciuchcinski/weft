@@ -207,7 +207,7 @@ function DataTab() {
         )}
       </Subsection>
 
-      <Subsection title="Alignment" defaultOpen>
+      <Subsection title="Alignment (next run)" defaultOpen>
         <MethodPicker />
       </Subsection>
     </>
@@ -436,6 +436,10 @@ function LinksTab({ data }: { data: FigureData }) {
   // the loaded alignment's unit (aa, or nt for DNA), and to whole-sequence regions (bp).
   const wholeShown = isWholeSequence(data);
   const spanned = wholeShown || hasPartialSpans(data);
+  // Options a comparison mode can't use are hidden, not just greyed out: whole-
+  // sequence ribbons join records and are coloured by direction, and only links
+  // with a partial aligned span (local; not DIAMOND, which records none) can narrow.
+  const anchorable = !wholeShown && hasPartialSpans(data);
   const fragUnit = wholeShown ? "bp" : alignmentAlphabet(data) === "dna" ? "nt" : "aa";
   const fragMax = (() => {
     if (!spanned) return 0;
@@ -488,16 +492,16 @@ function LinksTab({ data }: { data: FigureData }) {
       </Subsection>
       <Subsection title="Appearance" defaultOpen>
         <CheckField label="Show links" checked={style.showLinks} onChange={(v) => setStyle({ showLinks: v })} />
-        <CheckField label="Use gene colours" checked={style.colourLinks} disabled={!style.showLinks || wholeShown} onChange={(v) => setStyle({ colourLinks: v })} />
+        {!wholeShown && <CheckField label="Use gene colours" checked={style.colourLinks} disabled={!style.showLinks} onChange={(v) => setStyle({ colourLinks: v })} />}
         <CheckField label="Draw straight links" checked={style.straightLinks} disabled={!style.showLinks} onChange={(v) => setStyle({ straightLinks: v })} />
         <CheckField label={`Show ${METRIC_LABEL[activeMetric]} values`} setting="Show link values" checked={style.showLinkLabels} disabled={!style.showLinks} onChange={(v) => setStyle({ showLinkLabels: v })} />
         <CheckField label={`Show ${METRIC_LABEL[activeMetric]} key`} setting="Show link key" checked={style.showLinkLegend} disabled={!style.showLinks || (style.colourLinks && !wholeShown)} onChange={(v) => setStyle({ showLinkLegend: v })} />
-        <CheckField label="Use aligned region only" checked={style.anchorLinksToAligned} disabled={!style.showLinks || wholeShown} onChange={(v) => setStyle({ anchorLinksToAligned: v })} />
+        {anchorable && <CheckField label="Use aligned region only" checked={style.anchorLinksToAligned} disabled={!style.showLinks} onChange={(v) => setStyle({ anchorLinksToAligned: v })} />}
         <SliderField label="Opacity" setting="Link opacity" value={style.linkOpacity} min={0} max={1} step={0.05} disabled={!style.showLinks} onChange={(v) => setStyle({ linkOpacity: v })} />
         <Hint>
           {wholeShown
             ? `Whole-sequence ribbons always join the matched stretches of sequence. Grey ones read the same way in both rows; blue ones cross over, marking an inversion as the rows are drawn. The ${METRIC_LABEL[activeMetric]} key sits beside the scale bar.`
-            : `“Use aligned region only” narrows local-alignment ribbons to the part of each gene that actually matched. The ${METRIC_LABEL[activeMetric]} key sits beside the scale bar and needs “Use gene colours” off.`}
+            : `${anchorable ? "“Use aligned region only” narrows ribbons to the part of each gene that actually matched. " : ""}The ${METRIC_LABEL[activeMetric]} key sits beside the scale bar and needs “Use gene colours” off.`}
         </Hint>
       </Subsection>
     </>
@@ -720,6 +724,8 @@ export default function LeftPanel() {
   // the figure, or the last job failed.
   const changed = settingsChanged(data, { engine, mode, alphabet, identityCutoff, evalueCutoff });
   const dataBadge = (staged > 0 && !data) || changed || (!!data && !!jobError);
+  // Whole-sequence figures don't colour genes, so the Colours tab has nothing to set.
+  const coloursOff = isWholeSequence(data);
 
   // A fresh tab starts at the top.
   useEffect(() => {
@@ -768,7 +774,8 @@ export default function LeftPanel() {
             aria-selected={tab === t}
             aria-controls="panel-body"
             tabIndex={tab === t ? 0 : -1}
-            className={"panel-tab" + (tab === t ? " active" : "")}
+            className={"panel-tab" + (tab === t ? " active" : "") + (t === "colours" && coloursOff ? " is-off" : "")}
+            title={t === "colours" && coloursOff ? "Genes aren't coloured in whole-sequence mode" : undefined}
             onClick={() => setTab(t)}
           >
             <TabIcon tab={t} />
@@ -789,7 +796,11 @@ export default function LeftPanel() {
           {tab === "data" && <DataTab />}
           {tab === "sequences" && (data ? <SequencesTab data={data} /> : <NeedsData>Load data to choose, arrange, reverse and rotate sequences.</NeedsData>)}
           {tab === "links" && (data ? <LinksTab data={data} /> : <NeedsData>Similarity links appear once an alignment has run. Filter and style them here.</NeedsData>)}
-          {tab === "colours" && (data ? <ColoursTab data={data} /> : <NeedsData>Genes are coloured by similarity group once data loads. Pick palettes and paint genes by hand here.</NeedsData>)}
+          {tab === "colours" && (coloursOff ? (
+            <div className="tab-empty">
+              <p>Genes aren't coloured in whole-sequence mode. The figure compares whole records, so the ribbons carry the colour: grey where both rows read the same way, blue where they cross over (an inversion).</p>
+            </div>
+          ) : data ? <ColoursTab data={data} /> : <NeedsData>Genes are coloured by similarity group once data loads. Pick palettes and paint genes by hand here.</NeedsData>)}
           {tab === "style" && <StyleTab data={data} />}
         </div>
         <label className="tips-toggle">

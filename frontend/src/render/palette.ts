@@ -1,4 +1,5 @@
 import type { FigureData } from "../types";
+import { isWholeSequence } from "../method";
 
 // Named categorical palettes. These are the widely-used qualitative
 // palettes from Tableau, D3/matplotlib, ColorBrewer, and Okabe–Ito. Okabe–Ito,
@@ -176,6 +177,9 @@ export function computeColours(
   /** Genes on hidden clusters: coloured as usual but not counted in the legend. */
   hiddenGenes?: Set<string>,
 ): ColourResult {
+  // Whole-sequence figures compare records, not genes: their ribbons carry the
+  // meaning (direct or inverted), so genes stay neutral grey and there is no key.
+  if (isWholeSequence(data)) return { gene: new Map(), items: [] };
   const palette = PALETTES[paletteName] ?? PALETTES[DEFAULT_PALETTE];
   const buckets: Bucket[] = [];
 

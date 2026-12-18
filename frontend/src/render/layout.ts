@@ -1,6 +1,7 @@
 import type { Alphabet, FigureData, Gene, Link, LinkMetrics, MetricKey, RegionLink } from "../types";
 import { UNGROUPED, type CustomGroup, type LegendItem } from "./palette";
 import { measureLabel } from "./labels";
+import { isWholeSequence, type FigureMethod } from "../method";
 
 // Shared offscreen canvas for measuring rendered text width. Layout is renderer-
 // agnostic, so we measure with the same font the canvas/SVG renderers use rather
@@ -532,10 +533,7 @@ export function availableMetrics(data: FigureData | null): MetricKey[] {
   return METRIC_ORDER.filter((m) => sources.some((l) => l.metrics[m] != null));
 }
 
-/** True when the figure compares whole records (BLASTn regions) rather than genes. */
-export function isWholeSequence(data: FigureData | null): boolean {
-  return data?.alignment?.engine === "blastn";
-}
+export { isWholeSequence };
 
 /** What the figure draws as ribbons, and so what the link filters act on: the
  * shared regions in whole-sequence mode, otherwise the gene links. */
@@ -605,31 +603,35 @@ export function alignmentAlphabet(data: FigureData | null): Alphabet {
 }
 
 /**
- * Describe the alignment that produced the loaded figure (not the current
- * engine/mode selection, which only applies to the *next* upload). Uses the
- * alignment info the backend records; figures saved before it existed are
- * inferred from the links: DIAMOND links carry bitscore/e-value, parasail links
- * carry aligned spans (partial → local, full-length → global).
+ * How the loaded figure's alignment was made (not the next-run selection, which
+ * only applies when the alignment is run again). Uses the alignment info the
+ * backend records; figures saved before it existed are inferred from the links:
+ * DIAMOND links carry bitscore/e-value, parasail links carry aligned spans
+ * (partial → local, full-length → global). Null when nothing can be told.
  */
-export function describeAlignment(data: FigureData | null): { engine: string | null; mode: string | null; alphabet: Alphabet } {
+export function figureMethod(data: FigureData | null): FigureMethod | null {
+  if (!data) return null;
   const alphabet = alignmentAlphabet(data);
-  const info = data?.alignment;
+  const info = data.alignment;
   if (info) {
-    if (info.engine === "blastn") {
-      // Figures from before BLASTn tasks existed record no mode: they ran blastn.
-      const task = info.mode && info.mode !== "blastn" ? info.mode : "BLASTn";
-      return { engine: task, mode: "whole-sequence", alphabet };
-    }
-    return { engine: info.engine === "diamond" ? "DIAMOND" : info.engine, mode: info.mode ?? null, alphabet };
+    return {
+      engine: info.engine,
+      // Figures from before BLAST tasks existed record no mode: they ran blastn.
+      mode: info.engine === "blastn" ? info.mode || "blastn" : info.mode ?? null,
+      alphabet,
+      identityCutoff: info.identity_cutoff ?? null,
+      evalueCutoff: info.evalue_cutoff ?? null,
+      recorded: true,
+    };
   }
-  if (!data || data.links.length === 0) return { engine: null, mode: null, alphabet };
+  const inferred = { alphabet, identityCutoff: null, evalueCutoff: null, recorded: false };
   if (data.links.some((l) => l.metrics.bitscore != null || l.metrics.evalue != null)) {
-    return { engine: "DIAMOND", mode: null, alphabet };
+    return { engine: "diamond", mode: null, ...inferred };
   }
   if (data.links.some((l) => l.query_start != null)) {
-    return { engine: "parasail", mode: hasPartialSpans(data) ? "local" : "global", alphabet };
+    return { engine: "parasail", mode: hasPartialSpans(data) ? "local" : "global", ...inferred };
   }
-  return { engine: null, mode: null, alphabet };
+  return null;
 }
 
 /** Settings for an alignment job, as the left panel holds them for the next run. */
@@ -641,31 +643,20 @@ export interface JobSettings {
   evalueCutoff: number;
 }
 
-/** The job settings that produced the loaded figure, as far as it records them.
- * Figures without alignment info are inferred from their links (see
- * describeAlignment); cutoffs are unknown for figures saved before they were
+/** The job settings that produced the loaded figure, as far as it records them
+ * (see figureMethod); cutoffs are unknown for figures saved before they were
  * recorded. Null when nothing can be told. */
 function figureSettings(data: FigureData | null): Partial<JobSettings> | null {
-  if (!data) return null;
-  const alphabet = alignmentAlphabet(data);
-  const info = data.alignment;
-  if (info) {
-    return {
-      engine: info.engine,
-      // Only parasail has modes to choose between; the BLAST task is fixed.
-      ...(info.engine === "parasail" && info.mode ? { mode: info.mode } : {}),
-      alphabet,
-      ...(info.identity_cutoff != null ? { identityCutoff: info.identity_cutoff } : {}),
-      ...(info.evalue_cutoff != null ? { evalueCutoff: info.evalue_cutoff } : {}),
-    };
-  }
-  if (data.links.some((l) => l.metrics.bitscore != null || l.metrics.evalue != null)) {
-    return { engine: "diamond", alphabet };
-  }
-  if (data.links.some((l) => l.query_start != null)) {
-    return { engine: "parasail", mode: hasPartialSpans(data) ? "local" : "global", alphabet };
-  }
-  return null;
+  const m = figureMethod(data);
+  if (!m) return null;
+  return {
+    engine: m.engine,
+    // Only parasail has modes to choose between; the BLAST task is fixed.
+    ...(m.engine === "parasail" && m.mode ? { mode: m.mode } : {}),
+    alphabet: m.alphabet,
+    ...(m.identityCutoff != null ? { identityCutoff: m.identityCutoff } : {}),
+    ...(m.evalueCutoff != null ? { evalueCutoff: m.evalueCutoff } : {}),
+  };
 }
 
 /** Whether the next-run settings differ from those behind the loaded figure:

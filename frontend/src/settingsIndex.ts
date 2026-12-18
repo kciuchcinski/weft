@@ -1,4 +1,6 @@
 import type { PanelTab } from "./state/ui";
+import type { FigureData } from "./types";
+import { hasPartialSpans, isWholeSequence } from "./render/layout";
 
 /**
  * Every control in the panel the command palette can jump to. `label` matches the
@@ -11,7 +13,29 @@ export interface SettingEntry {
   tab: PanelTab;
   sub: string;
   keywords?: string;
+  /** For a control the panel hides in some comparison modes: whether it is shown,
+   * so the palette doesn't offer to jump to something that isn't there. */
+  shown?: (ctx: SettingContext) => boolean;
 }
+
+/** What decides which controls are on screen: the loaded figure, and the engine
+ * picked for the next run. */
+export interface SettingContext {
+  data: FigureData | null;
+  engine: string;
+}
+
+/** Whether the panel shows a setting's control. Whole-sequence figures have no
+ * gene colours, so nothing on the Colours tab is shown for them. */
+export function settingShown(s: SettingEntry, ctx: SettingContext): boolean {
+  if (s.tab === "colours" && isWholeSequence(ctx.data)) return false;
+  return !s.shown || s.shown(ctx);
+}
+
+// The Links tab's mode-dependent controls; LeftPanel applies the same tests.
+const geneLinks = ({ data }: SettingContext) => !isWholeSequence(data);
+const spannedLinks = ({ data }: SettingContext) => isWholeSequence(data) || hasPartialSpans(data);
+const anchorableLinks = ({ data }: SettingContext) => !isWholeSequence(data) && hasPartialSpans(data);
 
 export const TAB_LABEL: Record<PanelTab, string> = {
   data: "Data",
@@ -23,10 +47,10 @@ export const TAB_LABEL: Record<PanelTab, string> = {
 
 export const SETTINGS: SettingEntry[] = [
   { label: "Input files", tab: "data", sub: "Input files", keywords: "upload genbank gff fasta folder drop add" },
-  { label: "Compare", tab: "data", sub: "Alignment", keywords: "protein dna nucleotide amino acid cds whole sequence megablast alphabet" },
-  { label: "Alignment method", tab: "data", sub: "Alignment", keywords: "engine parasail diamond blast blastn megablast global local whole sequence" },
-  { label: "Identity cutoff", tab: "data", sub: "Alignment", keywords: "threshold minimum percent" },
-  { label: "Max E-value", tab: "data", sub: "Alignment", keywords: "evalue significance" },
+  { label: "Compare", tab: "data", sub: "Alignment (next run)", keywords: "protein dna nucleotide amino acid cds whole sequence megablast alphabet" },
+  { label: "Alignment method", tab: "data", sub: "Alignment (next run)", keywords: "engine parasail diamond blast blastn megablast global local whole sequence" },
+  { label: "Identity cutoff", tab: "data", sub: "Alignment (next run)", keywords: "threshold minimum percent" },
+  { label: "Max E-value", tab: "data", sub: "Alignment (next run)", keywords: "evalue significance", shown: ({ engine }) => engine === "diamond" || engine === "blastn" },
 
   { label: "Sequence list", tab: "sequences", sub: "Sequence list", keywords: "hide show visible circular origin rotate plasmid" },
   { label: "Scale (px/kb)", tab: "sequences", sub: "Layout", keywords: "zoom width length kb" },
@@ -36,13 +60,13 @@ export const SETTINGS: SettingEntry[] = [
 
   { label: "Metric", tab: "links", sub: "Filtering", keywords: "identity similarity coverage bitscore evalue" },
   { label: "Link threshold", tab: "links", sub: "Filtering", keywords: "hide links below above filter cutoff" },
-  { label: "Minimum matching region", tab: "links", sub: "Filtering", keywords: "fragment length aa nt bp" },
+  { label: "Minimum matching region", tab: "links", sub: "Filtering", keywords: "fragment length aa nt bp", shown: spannedLinks },
   { label: "Show links", tab: "links", sub: "Appearance", keywords: "ribbons" },
-  { label: "Use gene colours", tab: "links", sub: "Appearance", keywords: "ribbon colour" },
+  { label: "Use gene colours", tab: "links", sub: "Appearance", keywords: "ribbon colour", shown: geneLinks },
   { label: "Draw straight links", tab: "links", sub: "Appearance", keywords: "curved ribbons" },
   { label: "Show link values", tab: "links", sub: "Appearance", keywords: "labels identity numbers" },
   { label: "Show link key", tab: "links", sub: "Appearance", keywords: "legend scale ramp strength" },
-  { label: "Use aligned region only", tab: "links", sub: "Appearance", keywords: "partial local anchor" },
+  { label: "Use aligned region only", tab: "links", sub: "Appearance", keywords: "partial local anchor", shown: anchorableLinks },
   { label: "Link opacity", tab: "links", sub: "Appearance", keywords: "transparency alpha" },
 
   { label: "Colour by", tab: "colours", sub: "Colour mapping", keywords: "group sequence field custom" },
