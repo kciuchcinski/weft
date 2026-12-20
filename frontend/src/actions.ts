@@ -3,10 +3,11 @@
 // the same way wherever it is triggered.
 import { errorMessage, loadExampleSession } from "./api";
 import { saveFile } from "./download";
+import { EXAMPLE_FILES } from "./examples";
 import { exportAlignmentTableCSV, exportPNG, exportSimilarityMatrixCSV, exportSVG } from "./export";
 import { SESSION_SCHEMA_VERSION, useStore, type Session } from "./state/store";
 import { toast, useUi } from "./state/ui";
-import { INPUT_ACCEPT, runStaged, stageFiles } from "./state/useUpload";
+import { clearStaged, INPUT_ACCEPT, runStaged, stageFiles } from "./state/useUpload";
 
 /** Open the system file picker without a permanent <input> in the DOM. Must run
  * inside a user gesture (a click or key press). */
@@ -122,6 +123,27 @@ export async function loadExample(): Promise<void> {
   } finally {
     useUi.getState().setJobRunning(false);
   }
+}
+
+/** Stage the example's input files in place of whatever is staged, leaving the
+ * method and per-file options for the user to choose. */
+export async function stageExample(): Promise<void> {
+  let files: File[];
+  try {
+    files = await Promise.all(
+      EXAMPLE_FILES.map(async (f) => {
+        const r = await fetch(f.url).catch(() => null);
+        if (!r?.ok) throw new Error(`Couldn’t fetch ${f.name}. Check the connection, then try again.`);
+        return new File([await r.blob()], f.name, { type: "text/plain" });
+      }),
+    );
+  } catch (e) {
+    toast(errorMessage(e), { kind: "error" });
+    return;
+  }
+  clearStaged();
+  const n = stageFiles(files);
+  if (n) afterStaging(n);
 }
 
 /** Clear the figure. Undoable, and the toast offers the undo right there. */

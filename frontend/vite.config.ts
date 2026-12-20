@@ -16,6 +16,8 @@ export default defineConfig({
     // Honor the PORT env var (used by the preview harness) so the server binds
     // to the port it's assigned; fall back to the usual dev port otherwise.
     port: Number(nodeEnv.PORT) || 5173,
+    // The example datasets' input files live in ../examples (see src/examples.ts).
+    fs: { allow: [".", "../examples"] },
     proxy: {
       "/api": "http://localhost:8000",
     },

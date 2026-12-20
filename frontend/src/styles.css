@@ -1896,8 +1896,30 @@ label.btn {
 .tab-empty p {
   margin: 0 0 12px;
 }
-.tab-empty .btn-row {
-  justify-content: center;
+/* A tab's controls before there is a figure: same layout, greyed out (the
+   fieldset is disabled, which disables every control inside it). */
+.tab-locked-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.tab-locked {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0.5;
+  pointer-events: none;
+  user-select: none;
+}
+/* A file input's <label class="btn"> can't be :disabled; match the buttons beside it. */
+.tab-locked label.btn {
+  opacity: 0.5;
+  box-shadow: none;
 }
 
 /* Collapsible cards inside a tab (chevron left, optional actions right). */
@@ -2194,6 +2216,24 @@ button.job-status {
 }
 @keyframes pop-in {
   from { opacity: 0; transform: scale(0.97) translateY(-3px); }
+}
+/* The "Load example" dropdown inside button rows that stretch their buttons. */
+.menu-wrap > .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.menu-wrap > .menu {
+  text-align: left;
+}
+.upload-actions > .menu-wrap {
+  flex: 1;
+  display: flex;
+}
+.upload-actions > .menu-wrap > .btn {
+  flex: 1;
 }
 .menu-group {
   margin: 6px 8px 3px;

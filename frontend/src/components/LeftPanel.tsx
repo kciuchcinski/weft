@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useStore } from "../state/store";
 import { useUi, type PanelTab } from "../state/ui";
 import { GENBANK_RE, INPUT_ACCEPT, useUpload } from "../state/useUpload";
-import { afterStaging, chooseInputFiles, loadExample, MOD } from "../actions";
+import { afterStaging, chooseInputFiles, MOD } from "../actions";
+import ExampleMenu from "./ExampleMenu";
 import { availableFields, computeColours, hiddenGeneUids, OTHER_ID, PALETTE_NAMES, type ColourBy } from "../render/palette";
 import { alignmentAlphabet, availableMetrics, CUSTOM_GROUP_LABEL_FIELD, effectiveLanes, geneResidueLengths, hasPartialSpans, linkFragmentLength, METRIC_TITLE, metricRange, type GeneShapeKind, isWholeSequence, regionLength, settingsChanged } from "../render/layout";
 import { saveFile } from "../download";
@@ -121,17 +122,16 @@ function ResetIcon() {
   );
 }
 
-/** Shown in a tab that needs a figure before it has anything to offer. */
-function NeedsData({ children }: { children: ReactNode }) {
-  const loading = useUi((s) => s.jobRunning);
+/** A figure with nothing in it, so a tab can show its controls before data loads. */
+const EMPTY_FIGURE: FigureData = { schemaVersion: 1, clusters: [], links: [], groups: [] };
+
+/** A tab's controls, shown greyed out and disabled until there is a figure. */
+function Locked({ children }: { children: ReactNode }) {
   return (
-    <div className="tab-empty">
-      <p>{children}</p>
-      <div className="btn-row">
-        <button className="btn btn-primary" onClick={() => void loadExample()} disabled={loading}>Load example</button>
-        <button className="btn" onClick={() => chooseInputFiles()} disabled={loading}>Add files…</button>
-      </div>
-    </div>
+    <>
+      <p className="tab-locked-note">Load data or run an alignment to use these settings.</p>
+      <fieldset className="tab-locked" disabled aria-disabled="true">{children}</fieldset>
+    </>
   );
 }
 
@@ -170,7 +170,7 @@ function DataTab() {
         </label>
         <div className="upload-actions">
           <button className="btn btn-sm" onClick={() => chooseInputFiles(true)} disabled={loading}>Add folder…</button>
-          <button className="btn btn-sm" onClick={() => void loadExample()} disabled={loading}>Load example</button>
+          <ExampleMenu className="btn btn-sm" />
         </div>
 
         {staged.length > 0 && (
@@ -368,7 +368,7 @@ function SequencesTab({ data }: { data: FigureData }) {
               </div>
             );
           })}
-          {!filteredClusters.length && <p className="muted">No sequence names match this filter.</p>}
+          {!filteredClusters.length && <p className="muted">{data.clusters.length ? "No sequence names match this filter." : "No sequences yet."}</p>}
         </div>
         <div className="btn-row">
           <button className="btn btn-sm" onClick={() => setAllClustersCircular(true)} disabled={circularCount === data.clusters.length}>Mark all circular</button>
@@ -794,13 +794,13 @@ export default function LeftPanel() {
       >
         <div className="tab-body" key={tab}>
           {tab === "data" && <DataTab />}
-          {tab === "sequences" && (data ? <SequencesTab data={data} /> : <NeedsData>Load data to choose, arrange, reverse and rotate sequences.</NeedsData>)}
-          {tab === "links" && (data ? <LinksTab data={data} /> : <NeedsData>Similarity links appear once an alignment has run. Filter and style them here.</NeedsData>)}
+          {tab === "sequences" && (data ? <SequencesTab data={data} /> : <Locked><SequencesTab data={EMPTY_FIGURE} /></Locked>)}
+          {tab === "links" && (data ? <LinksTab data={data} /> : <Locked><LinksTab data={EMPTY_FIGURE} /></Locked>)}
           {tab === "colours" && (coloursOff ? (
             <div className="tab-empty">
               <p>Genes aren't coloured in whole-sequence mode. The figure compares whole records, so the ribbons carry the colour: grey where both rows read the same way, blue where they cross over (an inversion).</p>
             </div>
-          ) : data ? <ColoursTab data={data} /> : <NeedsData>Genes are coloured by similarity group once data loads. Pick palettes and paint genes by hand here.</NeedsData>)}
+          ) : data ? <ColoursTab data={data} /> : <Locked><ColoursTab data={EMPTY_FIGURE} /></Locked>)}
           {tab === "style" && <StyleTab data={data} />}
         </div>
         <label className="tips-toggle">

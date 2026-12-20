@@ -174,6 +174,61 @@ class ParseGffTests(unittest.TestCase):
         self.assertEqual(gene.strand, 1)
         self.assertTrue(gene.translation)
 
+    def _parse(self, fasta: str, gff_rows: list[str]):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "sample.fasta").write_text(fasta)
+            (root / "sample.gff3").write_text("##gff-version 3\n" + "".join(r + "\n" for r in gff_rows))
+            return parse_files([str(root / "sample.gff3"), str(root / "sample.fasta")])
+
+    def test_cds_rows_sharing_an_id_are_one_gene(self) -> None:
+        # NCBI writes a joined or frameshifted CDS as several rows with one ID.
+        clusters = self._parse(
+            ">ctg1\nATGAAACCCGGGTAA\n",
+            [
+                "ctg1\tunit\tCDS\t1\t6\t.\t+\t0\tID=cds1;product=joined",
+                "ctg1\tunit\tCDS\t10\t15\t.\t+\t0\tID=cds1;product=joined",
+            ],
+        )
+        genes = clusters[0].loci[0].genes
+        self.assertEqual(len(genes), 1)
+        self.assertEqual((genes[0].start, genes[0].end), (0, 15))
+        self.assertEqual(genes[0].dna, "ATGAAAGGGTAA")
+        self.assertEqual(genes[0].translation, "MKG")
+
+    def test_minus_strand_parts_join_in_coding_order(self) -> None:
+        # Coding strand reads the higher part first: revcomp(10..15) then revcomp(1..6).
+        clusters = self._parse(
+            ">ctg1\nTTACCCAAAGGGCAT\n",
+            [
+                "ctg1\tunit\tCDS\t1\t6\t.\t-\t0\tID=cds1",
+                "ctg1\tunit\tCDS\t10\t15\t.\t-\t0\tID=cds1",
+            ],
+        )
+        gene = clusters[0].loci[0].genes[0]
+        self.assertEqual(gene.dna, "ATGCCCGGGTAA")
+        self.assertEqual(gene.translation, "MPG")
+
+    def test_gtf_rows_group_by_transcript(self) -> None:
+        clusters = self._parse(
+            ">ctg1\nATGAAACCCGGGTAA\n",
+            [
+                'ctg1\tunit\tCDS\t1\t6\t.\t+\t0\tgene_id "g1"; transcript_id "t1";',
+                'ctg1\tunit\tCDS\t10\t15\t.\t+\t0\tgene_id "g1"; transcript_id "t1";',
+            ],
+        )
+        self.assertEqual(len(clusters[0].loci[0].genes), 1)
+
+    def test_rows_without_an_id_stay_separate(self) -> None:
+        clusters = self._parse(
+            ">ctg1\nATGAAACCCGGGTAA\n",
+            [
+                "ctg1\tunit\tCDS\t1\t6\t.\t+\t0\tlocus_tag=a",
+                "ctg1\tunit\tCDS\t10\t15\t.\t+\t0\tlocus_tag=b",
+            ],
+        )
+        self.assertEqual([g.label for g in clusters[0].loci[0].genes], ["a", "b"])
+
     def test_missing_fasta_pair_raises(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)

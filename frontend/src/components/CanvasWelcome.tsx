@@ -1,6 +1,7 @@
 import { useStore } from "../state/store";
 import { useUpload } from "../state/useUpload";
-import { chooseInputFiles, chooseSessionFile, jobStatusText, loadExample } from "../actions";
+import { chooseInputFiles, chooseSessionFile, jobStatusText } from "../actions";
+import ExampleMenu from "./ExampleMenu";
 import MethodPicker from "./MethodPicker";
 
 // A miniature of what Weft draws: two records on their backbones, with ribbons
@@ -151,9 +152,7 @@ export default function CanvasWelcome() {
               <button className="btn btn-primary btn-lg" onClick={() => chooseInputFiles()}>
                 Choose files…
               </button>
-              <button className="btn btn-lg" onClick={() => void loadExample()}>
-                Load example
-              </button>
+              <ExampleMenu className="btn btn-lg" />
             </div>
             <p className="welcome-hint">
               Accepts GenBank, or GFF3/GTF with FASTA. Drop files anywhere to add them.

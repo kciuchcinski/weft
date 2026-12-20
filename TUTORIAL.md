@@ -12,8 +12,8 @@ for accessions and how the records were chosen.
 
 ## 1. Look at the finished example
 
-1. Open Weft and click **Load example dataset**. This opens a saved session; nothing is
-   recomputed.
+1. Open Weft and choose **Load example → OXA-232 plasmids figure**. This opens a saved
+   session; nothing is recomputed.
 2. Move around the figure: drag to pan, scroll to move, ⌘/Ctrl + scroll (or pinch) to zoom,
    `0` to fit the whole figure. The **ⓘ** button at the bottom right of the canvas lists all
    shortcuts.
@@ -26,7 +26,8 @@ Click **New** in the top bar to clear the canvas before continuing.
 
 ## 2. Load the files and run the alignment
 
-1. Download the five `.gbk` files from `examples/OXA-232/input/`.
+1. Download the five `.gbk` files from `examples/OXA-232/input/`, or skip steps 1–2 by
+   choosing **Load example → OXA-232 plasmids – stage files**.
 2. Drop them onto the canvas, or click **Choose files**. The files are listed as staged in the
    **Data & alignment** panel on the left.
 3. Next to `NZ_RJTR01_YDC775-9.gbk`, tick **Split records**. Each of the file's three contigs

@@ -216,9 +216,12 @@ def parse_gff_with_fasta(path: str, fasta_path: str) -> list[Cluster]:
     if not seq_index:
         raise InputError(f"{Path(fasta_path).name} contains no FASTA sequences.")
 
-    loci_by_seqid: dict[str, list[Gene]] = {}
+    # CDS rows by gene. A CDS written over several rows (a join, or a ribosomal
+    # frameshift as in NCBI's GFF3) shares one ID across them, GTF a transcript_id;
+    # its rows are one gene, as a GenBank join() is. Rows with neither stay apart.
+    rows_by_gene: dict[tuple[str, str] | int, list[tuple[str, int, int, str, dict[str, str]]]] = {}
     with gff_path.open() as fh:
-        for line in fh:
+        for n, line in enumerate(fh):
             line = line.strip()
             if not line or line.startswith("#"):
                 continue
@@ -228,34 +231,48 @@ def parse_gff_with_fasta(path: str, fasta_path: str) -> list[Cluster]:
             seqid, _source, feature_type, start, end, _score, strand, _phase, attrs_raw = parts
             if feature_type != "CDS":
                 continue
-
             names = _parse_attributes(attrs_raw)
-            start_i, end_i = int(start), int(end)
-            seq = _lookup_seq(seq_index, seqid)
-            translation = names.get("translation", "")
-            cds = None
-            if seq is not None:
-                cds = seq[start_i - 1 : end_i]
-                if strand == "-":
-                    cds = cds.reverse_complement()
-            if not translation and cds is not None:
-                try:
-                    translation = str(cds.translate(to_stop=True))
-                except Exception:
-                    translation = ""
-            uid = str(uuid.uuid4())
-            loci_by_seqid.setdefault(seqid, []).append(
-                Gene(
-                    uid=uid,
-                    label=_pick_label(names, uid[:8]),
-                    names={k: v for k, v in names.items() if k != "translation"},
-                    start=start_i - 1,
-                    end=end_i,
-                    strand=-1 if strand == "-" else 1 if strand == "+" else 0,
-                    translation=translation,
-                    dna=_dna_string(cds),
-                )
+            gene_id = names.get("ID") or names.get("transcript_id")
+            key: tuple[str, str] | int = (seqid, gene_id) if gene_id else n
+            rows_by_gene.setdefault(key, []).append((seqid, int(start), int(end), strand, names))
+
+    loci_by_seqid: dict[str, list[Gene]] = {}
+    for rows in rows_by_gene.values():
+        seqid, _, _, strand, names = rows[0]
+        # Attributes of every row, the first row's winning (they normally repeat).
+        for *_, more in rows[1:]:
+            names = {**more, **names}
+        start_i = min(r[1] for r in rows)
+        end_i = max(r[2] for r in rows)
+        seq = _lookup_seq(seq_index, seqid)
+        translation = names.get("translation", "")
+        cds = None
+        if seq is not None:
+            # Coding order: 5'->3' on the coding strand, so the minus strand's parts
+            # run from the highest coordinate down, each reverse-complemented.
+            spans = sorted((r[1], r[2]) for r in rows)
+            if strand == "-":
+                cds = sum((seq[a - 1 : b].reverse_complement() for a, b in reversed(spans)), Seq(""))
+            else:
+                cds = sum((seq[a - 1 : b] for a, b in spans), Seq(""))
+        if not translation and cds is not None:
+            try:
+                translation = str(cds.translate(to_stop=True))
+            except Exception:
+                translation = ""
+        uid = str(uuid.uuid4())
+        loci_by_seqid.setdefault(seqid, []).append(
+            Gene(
+                uid=uid,
+                label=_pick_label(names, uid[:8]),
+                names={k: v for k, v in names.items() if k != "translation"},
+                start=start_i - 1,
+                end=end_i,
+                strand=-1 if strand == "-" else 1 if strand == "+" else 0,
+                translation=translation,
+                dna=_dna_string(cds),
             )
+        )
 
     loci: list[Locus] = []
     for seqid, genes in sorted(loci_by_seqid.items(), key=lambda item: item[0]):

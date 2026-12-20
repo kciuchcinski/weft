@@ -1,7 +1,7 @@
 # OXA-232 / ColKP3 plasmids
 
 Five GenBank files (seven records) of small ColKP3-type plasmids carrying blaOXA-232. This is
-the dataset behind Figure 1 and Weft's in-app "Load example dataset". The canonical plasmid is
+the dataset behind Figure 1 and Weft's in-app "Load example" menu. The canonical plasmid is
 6,141 bp (reference pOXA-232, JX423831; Potron et al. 2013). Records were downloaded from NCBI
 nuccore on 2026-10-22.
 

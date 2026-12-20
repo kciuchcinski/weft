@@ -15,3 +15,7 @@ backend/scratch
 backend/.pixi
 .venv
 venv
+
+# Working datasets kept out of git (see .gitignore); the bundled examples are tracked
+examples/cl1
+**/.DS_Store

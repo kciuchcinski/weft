@@ -12,6 +12,8 @@ FROM --platform=$BUILDPLATFORM node:20-slim AS frontend
 WORKDIR /frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
+# The example datasets' input files are bundled from ../examples (src/examples.ts).
+COPY examples/ /examples/
 COPY frontend/ ./
 RUN npm run build
 
