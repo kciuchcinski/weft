@@ -1,7 +1,7 @@
 import type { Alphabet, FigureData, Gene, Link, LinkMetrics, MetricKey, RegionLink } from "../types";
 import { UNGROUPED, type CustomGroup, type LegendItem } from "./palette";
 import { measureLabel } from "./labels";
-import { isWholeSequence, type FigureMethod } from "../method";
+import { isWholeSequence, usesEvalue, type FigureMethod } from "../method";
 
 // Shared offscreen canvas for measuring rendered text width. Layout is renderer-
 // agnostic, so we measure with the same font the canvas/SVG renderers use rather
@@ -668,8 +668,8 @@ export function settingsChanged(data: FigureData | null, next: JobSettings): boo
   if (fig.alphabet !== next.alphabet || fig.engine !== next.engine) return true;
   if (next.engine === "parasail" && fig.mode != null && fig.mode !== next.mode) return true;
   if (fig.identityCutoff != null && Math.abs(fig.identityCutoff - next.identityCutoff) > 1e-9) return true;
-  // The E-value only applies to DIAMOND and BLAST.
-  return fig.evalueCutoff != null && next.engine !== "parasail" && fig.evalueCutoff !== next.evalueCutoff;
+  // The E-value applies to DIAMOND, BLAST and local alignment, not global.
+  return fig.evalueCutoff != null && usesEvalue(next.engine, next.mode) && fig.evalueCutoff !== next.evalueCutoff;
 }
 
 /** Length of each gene's aligned sequence, per gene uid, in the alignment's own

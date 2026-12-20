@@ -32,6 +32,13 @@ export function methodKeyOf(engine: string, mode: string | null | undefined): Me
   return mode === "local" ? "parasail-local" : "parasail-global";
 }
 
+/** Whether a method filters by E-value: DIAMOND and whole-sequence hits, and
+ * local alignment's regions. Global alignment keeps every pair above the
+ * identity cutoff, with no E-value. */
+export function usesEvalue(engine: string, mode: string | null | undefined): boolean {
+  return engine === "diamond" || engine === "blastn" || (engine === "parasail" && mode === "local");
+}
+
 /** `name` is what the method is called everywhere; `algorithm` qualifies it;
  * `tool` is the program that runs it. */
 export const METHOD_LABEL: Record<MethodKey, { name: string; algorithm: string; tool: string }> = {
@@ -96,7 +103,7 @@ export function describeMethod(m: {
   const title = oldTask ? `${oldTask} — ${label.algorithm}` : methodTitle(key);
   const cut: string[] = [];
   if (m.identityCutoff != null) cut.push(`identity ≥ ${formatIdentity(m.identityCutoff)}`);
-  if (m.evalueCutoff != null && (m.engine === "diamond" || m.engine === "blastn")) cut.push(`E ≤ ${formatEvalue(m.evalueCutoff)}`);
+  if (m.evalueCutoff != null && usesEvalue(m.engine, m.mode)) cut.push(`E ≤ ${formatEvalue(m.evalueCutoff)}`);
   const cutoffs = cut.length ? cut.join(", ") : null;
   const short = COMPARISON_LABEL[comparison].short;
   return {

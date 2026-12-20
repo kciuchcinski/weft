@@ -78,7 +78,7 @@ export interface JobParams {
   mode?: string; // "global" | "local" (parasail only)
   alphabet?: Alphabet; // "protein" | "dna" (dna: parasail only)
   identity_cutoff?: number; // minimum identity to keep a link (0–1)
-  evalue_cutoff?: number; // maximum E-value to keep a hit (DIAMOND and BLASTn)
+  evalue_cutoff?: number; // maximum E-value to keep a hit (DIAMOND, BLASTn and local alignment)
   separate_records?: string[]; // file names whose records each become their own sequence
 }
 

@@ -89,7 +89,7 @@ export interface AlignmentInfo {
   engine: string; // "parasail" | "diamond" | "blastn" (whole sequence)
   mode?: string | null; // parasail: "global" | "local"; blastn: the BLAST task
   alphabet?: Alphabet;
-  /** Cutoffs the job ran with; absent in older sessions, and the E-value for parasail. */
+  /** Cutoffs the job ran with; absent in older sessions, and the E-value for global alignment. */
   identity_cutoff?: number | null;
   evalue_cutoff?: number | null;
 }

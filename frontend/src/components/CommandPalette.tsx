@@ -144,7 +144,7 @@ function useCommands(): Command[] {
       { id: "reset-colours", title: "Reset hand-picked colours", group: "Figure", keywords: "overrides", disabled: noColours || !Object.keys(st.overrides).length, run: st.clearOverrides },
       { id: "reset-style", title: "Reset all style settings", group: "Figure", keywords: "defaults", run: st.resetStyle },
 
-      ...SETTINGS.filter((s) => settingShown(s, { data: st.data, engine: st.engine })).map((s) => ({
+      ...SETTINGS.filter((s) => settingShown(s, { data: st.data, engine: st.engine, mode: st.mode })).map((s) => ({
         id: `setting-${s.label}`,
         title: s.label,
         group: "Settings",

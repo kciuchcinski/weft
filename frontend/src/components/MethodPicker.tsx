@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { fetchCapabilities } from "../api";
 import { useStore } from "../state/store";
-import { COMPARISON_LABEL, comparisonOf, methodKeyOf, methodTitle, type Comparison } from "../method";
+import { COMPARISON_LABEL, comparisonOf, methodKeyOf, methodTitle, usesEvalue, type Comparison } from "../method";
 import { Hint, Segmented, SliderField } from "./controls";
 
 /**
@@ -129,7 +129,7 @@ export default function MethodPicker({ compact }: { compact?: boolean }) {
           {dna && engine === "parasail" && " Unrelated DNA aligns at about 50% identity by chance, so keep this well above 0.5."}
         </Hint>
       )}
-      {(engine === "diamond" || engine === "blastn") && (
+      {usesEvalue(engine, mode) && (
         <label className="field-inline" data-setting="Max E-value">
           <span>Max E-value</span>
           <select value={String(evalueCutoff)} onChange={(e) => setEvalueCutoff(Number(e.target.value))}>

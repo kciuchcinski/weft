@@ -1,6 +1,7 @@
 import type { PanelTab } from "./state/ui";
 import type { FigureData } from "./types";
 import { hasPartialSpans, isWholeSequence } from "./render/layout";
+import { usesEvalue } from "./method";
 
 /**
  * Every control in the panel the command palette can jump to. `label` matches the
@@ -19,10 +20,11 @@ export interface SettingEntry {
 }
 
 /** What decides which controls are on screen: the loaded figure, and the engine
- * picked for the next run. */
+ * and mode picked for the next run. */
 export interface SettingContext {
   data: FigureData | null;
   engine: string;
+  mode: string;
 }
 
 /** Whether the panel shows a setting's control. Whole-sequence figures have no
@@ -50,7 +52,7 @@ export const SETTINGS: SettingEntry[] = [
   { label: "Compare", tab: "data", sub: "Alignment (next run)", keywords: "protein dna nucleotide amino acid cds whole sequence megablast alphabet" },
   { label: "Alignment method", tab: "data", sub: "Alignment (next run)", keywords: "engine parasail diamond blast blastn megablast global local whole sequence" },
   { label: "Identity cutoff", tab: "data", sub: "Alignment (next run)", keywords: "threshold minimum percent" },
-  { label: "Max E-value", tab: "data", sub: "Alignment (next run)", keywords: "evalue significance", shown: ({ engine }) => engine === "diamond" || engine === "blastn" },
+  { label: "Max E-value", tab: "data", sub: "Alignment (next run)", keywords: "evalue significance", shown: ({ engine, mode }) => usesEvalue(engine, mode) },
 
   { label: "Sequence list", tab: "sequences", sub: "Sequence list", keywords: "hide show visible circular origin rotate plasmid" },
   { label: "Scale (px/kb)", tab: "sequences", sub: "Layout", keywords: "zoom width length kb" },

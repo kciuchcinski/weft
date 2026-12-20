@@ -1,4 +1,5 @@
 import { errorMessage, runUploadJob } from "../api";
+import { isWholeSequence } from "../method";
 import { useStore } from "./store";
 import { toast, useUi } from "./ui";
 
@@ -63,7 +64,9 @@ export async function runStaged(): Promise<void> {
       separate_records: files.filter((f) => separateRecords[f.name]).map((f) => f.name),
     });
     setData(data);
-    toast(`Aligned ${plural(data.clusters.length, "sequence")} · ${plural(data.regions?.length ?? data.links.length, "link")}`, { kind: "success" });
+    // Whole-sequence ribbons are its regions; elsewhere `regions` is present but empty.
+    const ribbons = isWholeSequence(data) ? data.regions?.length ?? 0 : data.links.length;
+    toast(`Aligned ${plural(data.clusters.length, "sequence")} · ${plural(ribbons, "link")}`, { kind: "success" });
   } catch (e) {
     setJobStatus("failed", errorMessage(e));
     // With no figure the welcome card shows the failure in place.

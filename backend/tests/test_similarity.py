@@ -231,6 +231,10 @@ class ParasailEngineTests(unittest.TestCase):
         self.assertEqual(len(local_fd.groups), len(global_fd.groups))
         self.assertGreaterEqual(len(local_fd.links), len(global_fd.links))
         self.assertLessEqual(len(local_fd.links), len(global_fd.links) + 10)
+        # Local regions are filtered by E-value, so the figure records the cutoff;
+        # global alignment uses none.
+        self.assertEqual(local_fd.alignment.evalue_cutoff, 1e-3)
+        self.assertIsNone(global_fd.alignment.evalue_cutoff)
 
     def test_global_mode_spans_full_length(self) -> None:
         clusters = [_cluster("c1", "gA", _SEQ_A), _cluster("c2", "gB", _SEQ_B)]

@@ -98,6 +98,16 @@ function visibleLoci(s: FigureState): Map<string, { name: string; cluster: strin
   return out;
 }
 
+/** Gene uid → its label, record and owning cluster, for visible clusters only. */
+function visibleGenes(s: FigureState): Map<string, { label: string; record: string; cluster: string }> {
+  const out = new Map<string, { label: string; record: string; cluster: string }>();
+  for (const c of s.data?.clusters ?? []) {
+    if (s.hiddenClusters[c.uid]) continue;
+    for (const l of c.loci) for (const g of l.genes) out.set(g.uid, { label: g.label, record: l.name, cluster: c.name });
+  }
+  return out;
+}
+
 const csvField = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
 
 export async function exportAlignmentTableCSV(s: FigureState): Promise<boolean> {
@@ -125,21 +135,28 @@ export async function exportAlignmentTableCSV(s: FigureState): Promise<boolean> 
     }
     return saveFile(new Blob([rows.join("\n")], { type: "text/csv" }), "weft-alignment-table.csv");
   }
-  const hidden = hiddenGeneUids(s.data, s.hiddenClusters);
+  // One row per link, naming each gene by its label, sequence and record. The
+  // ids at the end are the genes' uids, for joining with a saved session.
+  const genes = visibleGenes(s);
   const rows = [
-    "query,target,identity,similarity,coverage,bitscore,evalue",
-    ...s.data.links.filter((l) => !hidden.has(l.query) && !hidden.has(l.target)).map((l) =>
-      [
-        l.query,
-        l.target,
-        l.metrics.identity ?? "",
-        l.metrics.similarity ?? "",
-        l.metrics.coverage ?? "",
-        l.metrics.bitscore ?? "",
-        l.metrics.evalue ?? "",
-      ].join(",")
-    ),
+    "query_cluster,query_record,query_gene,target_cluster,target_record,target_gene,identity,similarity,coverage,bitscore,evalue,query_id,target_id",
   ];
+  for (const l of s.data.links) {
+    const q = genes.get(l.query);
+    const t = genes.get(l.target);
+    if (!q || !t) continue;
+    rows.push([
+      csvField(q.cluster), csvField(q.record), csvField(q.label),
+      csvField(t.cluster), csvField(t.record), csvField(t.label),
+      l.metrics.identity ?? "",
+      l.metrics.similarity ?? "",
+      l.metrics.coverage ?? "",
+      l.metrics.bitscore ?? "",
+      l.metrics.evalue ?? "",
+      l.query,
+      l.target,
+    ].join(","));
+  }
   return saveFile(new Blob([rows.join("\n")], { type: "text/csv" }), "weft-alignment-table.csv");
 }
 

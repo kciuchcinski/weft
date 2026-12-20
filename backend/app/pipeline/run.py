@@ -144,6 +144,9 @@ def run_pipeline(
             mode=mode if engine in ("parasail", "blastn") else None,
             alphabet=alphabet,
             identity_cutoff=identity_cutoff,
-            evalue_cutoff=evalue_cutoff if engine in ("diamond", "blastn") else None,
+            # Global alignment has no E-value; local alignment filters its regions by one.
+            evalue_cutoff=(
+                evalue_cutoff if engine in ("diamond", "blastn") or (engine == "parasail" and mode == "local") else None
+            ),
         ),
     )

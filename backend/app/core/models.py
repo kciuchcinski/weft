@@ -106,7 +106,7 @@ class AlignmentInfo(BaseModel):
     alphabet: Alphabet = "protein"
     # Cutoffs the job ran with, so the client can tell when its settings no longer
     # match the figure. None in sessions saved before they were recorded, and the
-    # E-value for parasail, which doesn't use one.
+    # E-value for parasail's global mode, which doesn't use one.
     identity_cutoff: Optional[float] = None
     evalue_cutoff: Optional[float] = None
 

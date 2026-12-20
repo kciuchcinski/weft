@@ -48,7 +48,8 @@ export interface SessionView {
   alphabet: Alphabet;
   /** Minimum identity (0–1) to keep a link when the next job runs. */
   identityCutoff: number;
-  /** Maximum E-value to keep a hit when the next job runs (DIAMOND and BLASTn). */
+  /** Maximum E-value to keep a hit when the next job runs (DIAMOND, BLASTn and
+   * local alignment; global alignment has none). */
   evalueCutoff: number;
 }
 
