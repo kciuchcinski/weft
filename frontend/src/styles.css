@@ -1954,6 +1954,17 @@ label.btn {
 .hint {
   margin: -3px 0 0;
 }
+/* A caveat on a feature that isn't fully validated: shown whether or not tips are on. */
+.experimental-note {
+  margin: -3px 0 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.experimental-note strong {
+  color: var(--text-2);
+  font-weight: 600;
+}
 .tips-toggle {
   display: flex;
   align-items: center;

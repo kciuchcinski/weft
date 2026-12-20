@@ -79,6 +79,11 @@ export default function MethodPicker({ compact }: { compact?: boolean }) {
         onChange={setComparison}
       />
       {comparison === "whole" && (
+        <p className="experimental-note">
+          <strong>Experimental.</strong> Whole-sequence mode hasn't been thoroughly tested yet; check results against another tool before relying on them.
+        </p>
+      )}
+      {comparison === "whole" && (
         <div className="field" data-setting="Alignment method">
           <span>Alignment method</span>
           <div className="method-fixed" title="BLAST+ blastn, task megablast, run between whole records">
