@@ -46,7 +46,8 @@ So the set covers the two input problems Weft is built for: the same circular pl
 
 - `Figure1-weft-session.json`: the saved Weft session. A copy is the app's bundled example
   (`frontend/public/example_session.json`). Open it in Weft to edit the figure.
-- `Figure_1.svg`: the exported figure.
+- `Figure_1.svg` and `Figure_1.png`: the exported figure.
 - `Figure1-weft-alignment-table.csv` and `Figure1-weft-similarity-matrix.csv`: data exports from the same session.
 
-The session uses parasail (global mode, identity ≥ 0.3, E ≤ 1e-3) and has one cluster per row, with the three YDC775_9 contigs on one row. NZ_RJTR01000007 is flipped. OY978238 and pUCLAOXA232-1 are marked circular,  ith the origin moved back by one CDS, so their last CDS is drawn first.
+The session was made in Weft v1.1.0. It uses parasail (proteins, global mode, identity ≥ 0.3; global
+mode has no E-value cutoff), which is also recorded in the file under `data.alignment`. It has one cluster per row, with the three YDC775_9 contigs on one row. NZ_RJTR01000007 is flipped. OY978238 and pUCLAOXA232-1 are marked circular, with the origin moved back by one CDS, so their last CDS is drawn first.
