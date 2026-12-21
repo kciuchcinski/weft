@@ -1,11 +1,17 @@
 #!/usr/bin/env python3
-"""Runtime table for the Weft API: four input sizes × global / local / DIAMOND.
+"""Runtime table for the Weft API: four input sizes × every comparison mode.
+
+Modes: protein global / local (parasail), DIAMOND, DNA global / local (parasail
+on coding DNA) and whole-sequence (BLASTn megablast on whole records). Each runs
+with the UI's default cutoffs for its alphabet (identity 0.3 protein, 0.6 DNA;
+E-value 1e-3).
 
 Sizes are defined in CDS, the unit of Weft's limits. Every input is k clusters of
 n CDS: the first n CDS of each of the first k genomes in PANEL, a fixed set of
 T4-like phages (Tevenvirinae, NCBI RefSeq) taken round-robin across 14 genera.
-Runtime follows (protein pairs between clusters) × (protein length)², so the
-table also reports total and mean protein length.
+Gene-based runtime follows (gene pairs between clusters) × (gene length)², so the
+table also reports total and mean protein length; whole-sequence runtime follows
+record length, so it reports total bp too.
 
 Each timed run is one complete job: from POST /api/jobs until the job reports
 "succeeded" (parse, align, group, order, result download), polled every 10 ms.
@@ -75,16 +81,28 @@ PANEL = [
     "NC_028894.1",  # vB_EcoM_VR20 (Gaprivervirus)
     "NC_031095.1",  # Klebsiella phage PKO111 (Jiaodavirus)
 ]
-# name: (clusters, CDS per cluster, methods). Large sits at the 800-protein cap for
-# exact alignment, very large at the 6,000-gene cap overall.
-TIERS = {
-    "Small": (5, 10, ("global", "local", "diamond")),
-    "Medium": (10, 20, ("global", "local", "diamond")),
-    "Large": (20, 40, ("global", "local", "diamond")),
-    "Very large": (30, 200, ("diamond",)),
+# method: (engine, mode, alphabet). The first three keys predate DNA and whole-
+# sequence modes; they keep their names so older results files still merge.
+METHODS = {
+    "global": ("parasail", "global", "protein"),
+    "local": ("parasail", "local", "protein"),
+    "diamond": ("diamond", "global", "protein"),
+    "dna-global": ("parasail", "global", "dna"),
+    "dna-local": ("parasail", "local", "dna"),
+    "whole": ("blastn", "global", "dna"),  # mode unused: the server fixes the BLAST task
 }
-METHODS = {"global": ("parasail", "global"), "local": ("parasail", "local"), "diamond": ("diamond", "global")}
-LABELS = {"global": "Global", "local": "Local", "diamond": "DIAMOND"}
+LABELS = {"global": "Protein global", "local": "Protein local", "diamond": "DIAMOND",
+          "dna-global": "DNA global", "dna-local": "DNA local", "whole": "Whole (BLASTn)"}
+IDENTITY = {"protein": 0.3, "dna": 0.6}  # the UI's DEFAULT_IDENTITY_CUTOFF
+EVALUE = 1e-3
+# name: (clusters, CDS per cluster, methods). Large sits at the 800-sequence cap for
+# exact (parasail) alignment, very large at the 6,000-gene cap overall.
+TIERS = {
+    "Small": (5, 10, tuple(METHODS)),
+    "Medium": (10, 20, tuple(METHODS)),
+    "Large": (20, 40, tuple(METHODS)),
+    "Very large": (30, 200, ("diamond", "whole")),
+}
 _POLL_S = 0.01
 
 
@@ -167,6 +185,8 @@ def build_inputs() -> None:
 
 
 def describe_tier(base: str, tier: str) -> dict:
+    from Bio import SeqIO  # record lengths: the API keeps DNA server-side
+
     parsed = _post_json(f"{base}/api/parse", {"upload_token": _upload(base, tier)})
     per_cluster = [[g["translation"] for l in c["loci"] for g in l["genes"]] for c in parsed["clusters"]]
     proteins = [len(t) for genes in per_cluster for t in genes if t]
@@ -180,6 +200,7 @@ def describe_tier(base: str, tier: str) -> dict:
         "cross_cluster_pairs": (sum(sizes) ** 2 - sum(s * s for s in sizes)) // 2,
         "total_aa": sum(proteins),
         "mean_aa": sum(proteins) / len(proteins),
+        "total_bp": sum(len(SeqIO.read(p, "genbank")) for p in _tier_files(tier)),
     }
 
 
@@ -189,13 +210,15 @@ def time_job(base: str, tier: str, method: str) -> float:
     """Seconds for one job. Uploads fresh each time (outside the clock), which also
     keeps the scratch sweeper's 30 min TTL from deleting files mid-series."""
     token = _upload(base, tier)
-    engine, mode = METHODS[method]
+    engine, mode, alphabet = METHODS[method]
+    body = {"upload_token": token, "engine": engine, "mode": mode, "alphabet": alphabet,
+            "identity_cutoff": IDENTITY[alphabet], "evalue_cutoff": EVALUE}
     while True:
         # The API allows 10 jobs per minute; a rejected submit creates no job, so
         # wait it out and restart the clock.
         start = time.perf_counter()
         try:
-            job = _post_json(f"{base}/api/jobs", {"upload_token": token, "engine": engine, "mode": mode})
+            job = _post_json(f"{base}/api/jobs", body)
             break
         except RateLimited as exc:
             time.sleep(exc.retry_after)
@@ -250,29 +273,42 @@ def _fmt(s: float) -> str:
 
 def table(results: list[dict]) -> str:
     multi = len(results) > 1
-    head = "| Size | CDS | Shape | Total aa | Mean aa |" + (" Machine |" if multi else "")
+    head = "| Size | CDS | Shape | Total aa | Mean aa | Total bp |" + (" Machine |" if multi else "")
     head += "".join(f" {LABELS[m]} |" for m in METHODS)
     lines = [head, "|" + "---|" * (head.count("|") - 1)]
-    for tier, (k, n, _methods) in TIERS.items():
+    unmeasured = False
+    for tier, (k, n, methods) in TIERS.items():
+        # Results from before total_bp was recorded leave that cell to a newer file.
+        bp = next((r["tiers"][tier]["total_bp"] for r in results if "total_bp" in r["tiers"][tier]), None)
         for i, res in enumerate(results):
             t = res["tiers"][tier]
             cells = (
-                [tier, f"{t['cds']:,}", f"{k} × {n}", f"{t['total_aa']:,}", f"{t['mean_aa']:.0f}"]
-                if i == 0 else [""] * 5
+                [tier, f"{t['cds']:,}", f"{k} × {n}", f"{t['total_aa']:,}", f"{t['mean_aa']:.0f}",
+                 f"{bp:,}" if bp else ""]
+                if i == 0 else [""] * 6
             )
             if multi:
                 cells.append(res["label"])
             for m in METHODS:
                 x = res["times"].get(f"{tier}/{m}")
-                cells.append(f"{_fmt(statistics.median(x))} ({_fmt(min(x))}–{_fmt(max(x))})" if x else "—")
+                if x:
+                    cells.append(f"{_fmt(statistics.median(x))} ({_fmt(min(x))}–{_fmt(max(x))})")
+                elif m in methods:
+                    cells.append("n/m")
+                    unmeasured = True
+                else:
+                    cells.append("—")
             lines.append("| " + " | ".join(cells) + " |")
     runs = sorted({r["runs"] for r in results})
     lines += ["", f"Median wall-clock seconds over {'/'.join(map(str, runs))} runs (range in brackets), "
               "after one warmup run, measured against the Weft API "
               f"{', '.join(sorted({r['server']['version'] for r in results}))} on the same machine. "
               "Each run is one complete job (parse, align, group, order, result download); upload not timed. "
-              "Global and local use parasail on a single thread; DIAMOND (blastp, default sensitivity) "
-              "uses all logical CPUs. — : above Weft's 800-protein limit for exact alignment.", ""]
+              "Protein and DNA global/local use parasail on a single thread (DNA: each CDS's coding "
+              "sequence); DIAMOND (blastp, default sensitivity) uses all logical CPUs; whole-sequence "
+              "runs BLASTn megablast on whole records with up to 4 threads. Default cutoffs: identity "
+              "≥ 0.3 (protein) or ≥ 0.6 (DNA), E ≤ 1e-3. — : above Weft's 800-sequence limit for exact "
+              "alignment." + (" n/m: not measured (the run predates the mode)." if unmeasured else ""), ""]
     for res in results:
         hw = res["hardware"]
         parts = [hw["cpu"], hw.get("cores") or f"{hw['logical_cpus']} logical CPUs"]
@@ -290,8 +326,10 @@ def table(results: list[dict]) -> str:
 def benchmark(args) -> None:
     base = args.url.rstrip("/")
     health = _request(f"{base}/api/health")
-    if "diamond" not in health["engines"]:
-        raise SystemExit("server has no DIAMOND binary; start it through the pixi env or the Docker image")
+    missing = {"diamond", "blastn"} - set(health["engines"])
+    if missing:
+        raise SystemExit(f"server lacks {', '.join(sorted(missing))}; start it through the pixi env "
+                         "or the Docker image")
     if urllib.parse.urlparse(base).hostname not in ("localhost", "127.0.0.1", "::1"):
         print("warning: server is not local; the hardware recorded is this machine's", file=sys.stderr)
 
