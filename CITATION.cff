@@ -3,20 +3,22 @@ message: "If you use Weft in your research, please cite it using the metadata be
 type: software
 title: Weft
 abstract: >-
-  Weft is a web application for comparing gene clusters. It aligns all proteins
-  encoded in a set of annotated nucleotide records against each other and draws
-  the result as an interactive multi-row gene map, with cross-record similarity
-  shown as ribbons between genes.
+  Weft is a web application for comparing and visualizing gene clusters.
+  It supports protein and nucleotide sequence comparisons, interactive
+  editing of gene maps, rotation of circular records and visualization
+  of local sequence similarity. Figures can be exported as vector or
+  raster graphics, and editable sessions can be saved and shared.
 authors:
   - given-names: Karol
     family-names: Ciuchciński
     orcid: "https://orcid.org/0000-0003-0982-1377"
-version: 1.0.0
+version: 1.1.0
 license: MIT
 repository-code: "https://github.com/kciuchcinski/weft"
 keywords:
   - comparative genomics
   - gene clusters
   - synteny
-  - protein alignment
-  - visualization
+  - sequence alignment
+  - genome visualization
+  - bioinformatics
