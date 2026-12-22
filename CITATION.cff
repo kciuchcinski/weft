@@ -12,7 +12,7 @@ authors:
   - given-names: Karol
     family-names: Ciuchciński
     orcid: "https://orcid.org/0000-0003-0982-1377"
-version: 1.1.0
+version: 1.1.1
 license: MIT
 repository-code: "https://github.com/kciuchcinski/weft"
 keywords:
