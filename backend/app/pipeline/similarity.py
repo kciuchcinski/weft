@@ -302,16 +302,16 @@ def _local_hsps(
         identity, similarity, coverage, span = m
         qb, rb = _aligned_begins(res.get_traceback(), res)
         qe, re_ = res.end_query, res.end_ref
-        # Stop at the first region that's too short (on either sequence), below the
-        # identity cutoff or not significant: remaining regions can only score
-        # lower, so nothing better follows.
+        # Stop at the first region that's too short (on either sequence) or not
+        # significant: remaining regions can only score lower. One below the identity
+        # cutoff is only skipped, since a shorter, more similar one may follow.
         if (
             min(qe - qb, re_ - rb) + 1 < sc.min_hsp
-            or identity < identity_cutoff
             or _evalue(res.score, qlen, rlen, search_space, sc) > evalue_cutoff
         ):
             break
-        hsps.append((identity, similarity, coverage, span))
+        if identity >= identity_cutoff:
+            hsps.append((identity, similarity, coverage, span))
         query = query[:qb] + (sc.mask * (qe - qb + 1)) + query[qe + 1:]
     return hsps
 

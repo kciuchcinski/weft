@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Literal, Optional
+from uuid import UUID
 
 from pydantic import BaseModel, Field
 
@@ -123,7 +124,8 @@ class FigureData(BaseModel):
 
 
 class JobRequest(BaseModel):
-    upload_token: Optional[str] = None
+    # Parsed as a UUID so it can only name an upload folder, never a path.
+    upload_token: Optional[UUID] = None
     # parasail | diamond | blastn. diamond and blastn need their binary on PATH;
     # blastn compares whole records (DNA only) rather than genes.
     engine: str = "parasail"
@@ -138,7 +140,8 @@ class JobRequest(BaseModel):
 
 
 class ParseRequest(BaseModel):
-    upload_token: Optional[str] = None
+    # Parsed as a UUID so it can only name an upload folder, never a path.
+    upload_token: Optional[UUID] = None
     as_separate_clusters: bool = False
     separate_records: list[str] = []
 

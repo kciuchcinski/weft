@@ -86,6 +86,36 @@ def _dna_string(seq: Seq | None) -> str:
         return ""
 
 
+def _in_frame(dna: Seq, offset: int) -> Seq:
+    """Drop the bases before the first whole codon (a CDS cut at its 5' end) and any
+    incomplete codon at the end."""
+    dna = dna[offset:]
+    return dna[: len(dna) - len(dna) % 3]
+
+
+def _codon_offset(value: object, first: int) -> int:
+    """GenBank /codon_start (1-3) or GFF phase (0-2) as a 0-2 offset; else 0."""
+    try:
+        offset = int(str(value)) - first
+    except ValueError:
+        return 0
+    return offset if offset in (0, 1, 2) else 0
+
+
+def _extent(location, record_length: int) -> tuple[int, int]:
+    """A feature's start and end. One that crosses the origin of a circular record,
+    join(2701..3000,1..300), runs past the record's end (2700, 3300) instead of
+    covering the whole record, which is what its lowest and highest positions span.
+    GFF3 writes such features the same way."""
+    parts = list(location.parts)
+    if location.strand == -1:
+        parts.reverse()  # Biopython lists parts in coding order
+    for i in range(1, len(parts)):
+        if int(parts[i - 1].end) == record_length and int(parts[i].start) == 0:
+            return int(parts[0].start), record_length + int(parts[-1].end)
+    return int(location.start), int(location.end)
+
+
 def _gene_from_feature(feature: SeqFeature, record, translate: bool = True) -> Gene:
     """`translate` marks a coding feature: it gets a protein (from /translation, else
     translated) and its coding DNA. Other features get neither and aren't aligned."""
@@ -102,17 +132,19 @@ def _gene_from_feature(feature: SeqFeature, record, translate: bool = True) -> G
             dna = None
     if not translation and dna is not None:
         try:
-            translation = str(dna.translate(to_stop=True))
+            offset = _codon_offset(feature.qualifiers.get("codon_start", ["1"])[0], first=1)
+            translation = str(_in_frame(dna, offset).translate(to_stop=True))
         except Exception:
             translation = ""
     uid = str(uuid.uuid4())
     location = feature.location
+    start, end = _extent(location, len(record.seq))
     return Gene(
         uid=uid,
         label=_pick_label(names, uid[:8]),
         names=names,
-        start=int(location.start),
-        end=int(location.end),
+        start=start,
+        end=end,
         strand=int(location.strand) if location.strand else 0,
         translation=translation or "",
         dna=_dna_string(dna),
@@ -219,7 +251,7 @@ def parse_gff_with_fasta(path: str, fasta_path: str) -> list[Cluster]:
     # CDS rows by gene. A CDS written over several rows (a join, or a ribosomal
     # frameshift as in NCBI's GFF3) shares one ID across them, GTF a transcript_id;
     # its rows are one gene, as a GenBank join() is. Rows with neither stay apart.
-    rows_by_gene: dict[tuple[str, str] | int, list[tuple[str, int, int, str, dict[str, str]]]] = {}
+    rows_by_gene: dict[tuple[str, str] | int, list[tuple[str, int, int, str, dict[str, str], str]]] = {}
     with gff_path.open() as fh:
         for n, line in enumerate(fh):
             line = line.strip()
@@ -228,19 +260,19 @@ def parse_gff_with_fasta(path: str, fasta_path: str) -> list[Cluster]:
             parts = line.split("\t")
             if len(parts) != 9:
                 continue
-            seqid, _source, feature_type, start, end, _score, strand, _phase, attrs_raw = parts
+            seqid, _source, feature_type, start, end, _score, strand, phase, attrs_raw = parts
             if feature_type != "CDS":
                 continue
             names = _parse_attributes(attrs_raw)
             gene_id = names.get("ID") or names.get("transcript_id")
             key: tuple[str, str] | int = (seqid, gene_id) if gene_id else n
-            rows_by_gene.setdefault(key, []).append((seqid, int(start), int(end), strand, names))
+            rows_by_gene.setdefault(key, []).append((seqid, int(start), int(end), strand, names, phase))
 
     loci_by_seqid: dict[str, list[Gene]] = {}
     for rows in rows_by_gene.values():
-        seqid, _, _, strand, names = rows[0]
+        seqid, _, _, strand, names, _ = rows[0]
         # Attributes of every row, the first row's winning (they normally repeat).
-        for *_, more in rows[1:]:
+        for *_, more, _ in rows[1:]:
             names = {**more, **names}
         start_i = min(r[1] for r in rows)
         end_i = max(r[2] for r in rows)
@@ -250,14 +282,21 @@ def parse_gff_with_fasta(path: str, fasta_path: str) -> list[Cluster]:
         if seq is not None:
             # Coding order: 5'->3' on the coding strand, so the minus strand's parts
             # run from the highest coordinate down, each reverse-complemented.
-            spans = sorted((r[1], r[2]) for r in rows)
-            if strand == "-":
-                cds = sum((seq[a - 1 : b].reverse_complement() for a, b in reversed(spans)), Seq(""))
-            else:
-                cds = sum((seq[a - 1 : b] for a, b in spans), Seq(""))
+            ordered = sorted(rows, key=lambda r: (r[1], r[2]), reverse=strand == "-")
+            phase = ordered[0][5]
+
+            def piece(a: int, b: int) -> Seq:
+                # Positions past the sequence length wrap around a circular record's origin:
+                # the end of a row that crosses it, or all of a later row beyond it.
+                if a > len(seq):
+                    a, b = a - len(seq), b - len(seq)
+                bases = seq[a - 1 : b] + (seq[: b - len(seq)] if b > len(seq) else Seq(""))
+                return bases.reverse_complement() if strand == "-" else bases
+
+            cds = sum((piece(r[1], r[2]) for r in ordered), Seq(""))
         if not translation and cds is not None:
             try:
-                translation = str(cds.translate(to_stop=True))
+                translation = str(_in_frame(cds, _codon_offset(phase, first=0)).translate(to_stop=True))
             except Exception:
                 translation = ""
         uid = str(uuid.uuid4())

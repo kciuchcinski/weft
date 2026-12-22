@@ -115,6 +115,21 @@ class ParasailEngineTests(unittest.TestCase):
                 for g, w in zip(got, want):
                     self.assertAlmostEqual(g, w, delta=0.03, msg=f"{first} first: {spans}")
 
+    def test_local_region_below_identity_cutoff_does_not_hide_a_better_one(self) -> None:
+        # The long divergent region (~24 % identical, the rest conservative
+        # substitutions) scores highest, so it is found before the identical domain.
+        rng = random.Random(4)
+        similar = {
+            "I": "VLM", "L": "IMV", "V": "IL", "D": "EN", "E": "DQK", "K": "RQE", "R": "KQ",
+            "F": "YWL", "Y": "FHW", "S": "TAN", "T": "SV", "N": "DSH", "Q": "EKR", "M": "LI",
+        }
+        divergent = "".join(rng.choice("ILVDEKRFYSTNQM") for _ in range(400))
+        relative = "".join(c if rng.random() < 0.24 else rng.choice(similar[c]) for c in divergent)
+        domain = "".join(rng.choice("ILVDEKRFYSTNQM") for _ in range(50))
+        clusters = [_cluster("c1", "gA", divergent + domain), _cluster("c2", "gB", domain + relative)]
+        links = compute_links(clusters, mode="local", identity_cutoff=0.4)
+        self.assertEqual([link.metrics.identity for link in links], [1.0])
+
     def test_local_mode_ignores_unrelated_proteins(self) -> None:
         # Unrelated proteins share only short chance matches, which aren't significant.
         # (This seed gives a 30%+-identity SW hit with E ≈ 0.02 that used to pass.)

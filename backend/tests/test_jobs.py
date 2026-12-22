@@ -3,9 +3,11 @@ import time
 import unittest
 from unittest import mock
 
+from pydantic import ValidationError
+
 from app.core import cleanup
 from app.core.jobs import Job, JobState, JobStore
-from app.core.models import FigureData, JobRequest
+from app.core.models import FigureData, JobRequest, ParseRequest
 
 
 def _job(status: JobState, finished_ago: float | None = None, created_ago: float = 0.0) -> Job:
@@ -27,6 +29,15 @@ def _wait(job: Job, timeout: float = 5.0) -> None:
     end = time.time() + timeout
     while job.finished is None and time.time() < end:
         time.sleep(0.01)
+
+
+class UploadTokenTests(unittest.TestCase):
+    def test_paths_are_rejected(self) -> None:
+        # The token names a folder under the scratch dir, so it must never be a path.
+        for model in (JobRequest, ParseRequest):
+            for token in (".", "..", "/etc", "a/b"):
+                with self.subTest(model=model.__name__, token=token), self.assertRaises(ValidationError):
+                    model(upload_token=token)
 
 
 class JobSweepTests(unittest.TestCase):

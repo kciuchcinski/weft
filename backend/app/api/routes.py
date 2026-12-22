@@ -125,7 +125,7 @@ def upload_text(req: UploadTextRequest):
 
 def _resolve_paths(req: JobRequest) -> list[str]:
     if req.upload_token:
-        folder = settings.scratch_dir / req.upload_token
+        folder = settings.scratch_dir / str(req.upload_token)
         paths = sorted(str(p) for p in folder.glob("*")) if folder.exists() else []
         if not paths:
             raise HTTPException(status_code=404, detail=f"No files for upload_token {req.upload_token}")
