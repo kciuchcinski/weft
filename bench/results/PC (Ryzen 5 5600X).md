@@ -1,11 +1,11 @@
-| Size | CDS | Shape | Total aa | Mean aa | Global | Local | DIAMOND |
-|---|---|---|---|---|---|---|---|
-| Small | 50 | 5 × 10 | 10,014 | 200 | 0.04 (0.04–0.05) | 0.05 (0.05–0.05) | 0.08 (0.08–0.09) |
-| Medium | 200 | 10 × 20 | 39,537 | 198 | 0.60 (0.58–0.61) | 0.64 (0.63–0.65) | 0.12 (0.12–0.13) |
-| Large | 800 | 20 × 40 | 144,844 | 181 | 7.99 (7.87–8.01) | 8.58 (8.53–8.63) | 0.32 (0.31–0.45) |
-| Very large | 6,000 | 30 × 200 | 1,143,980 | 191 | — | — | 3.33 (3.19–3.52) |
+| Size | CDS | Shape | Total aa | Mean aa | Total bp | Protein global | Protein local | DIAMOND | DNA global | DNA local | Whole (BLASTn) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Small | 50 | 5 × 10 | 10,014 | 200 | 32,464 | 0.04 (0.04–0.05) | 0.05 (0.05–0.05) | 0.08 (0.08–0.08) | 0.13 (0.11–0.18) | 0.14 (0.14–0.14) | 0.42 (0.41–0.42) |
+| Medium | 200 | 10 × 20 | 39,537 | 198 | 126,606 | 0.58 (0.57–0.61) | 0.63 (0.62–0.63) | 0.12 (0.12–0.16) | 1.82 (1.80–1.83) | 1.97 (1.95–1.98) | 0.43 (0.42–0.47) |
+| Large | 800 | 20 × 40 | 144,844 | 181 | 460,221 | 7.76 (7.70–7.77) | 8.32 (8.23–8.37) | 0.32 (0.30–0.42) | 25.8 (25.8–26.0) | 26.9 (26.8–27.0) | 0.50 (0.50–0.69) |
+| Very large | 6,000 | 30 × 200 | 1,143,980 | 191 | 3,670,665 | — | — | 3.24 (3.16–3.53) | — | — | 3.12 (2.33–3.24) |
 
-Median wall-clock seconds over 5 runs (range in brackets), after one warmup run, measured against the Weft API 1.1.0 on the same machine. Each run is one complete job (parse, align, group, order, result download); upload not timed. Global and local use parasail on a single thread; DIAMOND (blastp, default sensitivity) uses all logical CPUs. — : above Weft's 800-protein limit for exact alignment.
+Median wall-clock seconds over 5 runs (range in brackets), after one warmup run, measured against the Weft API 1.1.0 on the same machine. Each run is one complete job (parse, align, group, order, result download); upload not timed. Protein and DNA global/local use parasail on a single thread (DNA: each CDS's coding sequence); DIAMOND (blastp, default sensitivity) uses all logical CPUs; whole-sequence runs BLASTn megablast on whole records with up to 4 threads. Default cutoffs: identity ≥ 0.3 (protein) or ≥ 0.6 (DNA), E ≤ 1e-3. — : above Weft's 800-sequence limit for exact alignment.
 
 - AMD Ryzen 5 5600X 6-Core Processor, 12 logical CPUs, 16 GB RAM, Linux 7.3.7-2-cachyos, Linux
 
